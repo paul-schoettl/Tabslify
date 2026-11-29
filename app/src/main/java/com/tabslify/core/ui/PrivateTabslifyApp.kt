@@ -93,7 +93,6 @@ import androidx.compose.material.icons.filled.Newspaper
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Security
-import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.ArrowDropDown
@@ -216,7 +215,6 @@ import com.tabslify.tabs.audiorecordertab.AudioRecorderTab
 import com.tabslify.tabs.authenticator.AuthenticatorTab
 import com.tabslify.tabs.exploretab.ExploreTabContent
 import com.tabslify.tabs.fitnesstab.FitnessTabContent
-import com.tabslify.tabs.focusguard.FocusGuardTabContent
 import com.tabslify.tabs.mediaplayer.AiResponseHistorySheet
 import com.tabslify.tabs.mediaplayer.MediaAnalyticsManager
 import com.tabslify.tabs.mediaplayer.MediaTab
@@ -388,7 +386,6 @@ val MenuItem.iconVector: ImageVector
         MenuItem.APKM_INSTALLER -> Icons.Default.Android
         MenuItem.VIRUSTOTAL -> Icons.Default.Security
         MenuItem.PUSHUPS -> Icons.Default.FitnessCenter
-        MenuItem.FOCUSGUARD -> Icons.Default.Shield
         MenuItem.SUGGESTION -> Icons.Default.Lightbulb
     }
 
@@ -443,9 +440,6 @@ fun PrivateTabslifyApp(
     LaunchedEffect(startTarget) {
         if (startTarget == "weather") {
             selectedMenuItem = MenuItem.WEATHER
-        }
-        if (startTarget == "focusguard") {
-            selectedMenuItem = MenuItem.FOCUSGUARD
         }
         if (startTarget == "study" && prvt()) {
             StudyNavigation.openRequested = true

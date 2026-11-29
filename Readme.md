@@ -1,7 +1,7 @@
 # Tabslify (Android App)
 
 > **One app to replace them all.**
-> Media player, browser, password & 2FA manager, notes, weather, movies, gallery, recorder, virus scanning, vocab trainer, AI chat — bundled into a single, privacy-first Android app.
+> Media player, browser, password & 2FA manager, notes, weather, movies, recorder, virus scanning, vocab trainer, AI chat — bundled into a single, privacy-first Android app.
 
 Tabslify is a powerful, multi-functional Android application with **ONE** goal: **replacing** and **improving** third-party apps with a **single** app — **no ad or behavioral tracking** (optional local analysis such as the music player is opt-in and off by default), **optional server binding**, and **enhanced privacy**.
 
@@ -40,18 +40,12 @@ Tabslify is a powerful, multi-functional Android application with **ONE** goal: 
 ### Movie Discover
 - Discover thousands of movies across different genres, powered by TMDB (The Movie Database).
 
-### Gallery
-- View & delete pictures and videos from your local storage.
-
 ### Media Player
 - Play, sort and manage music & podcasts locally.
 - Download podcasts by name and mark them as favourites.
 
 ### Notes
 - Take notes and tag them with a color.
-
-### Quick Access
-- Get information about network, display, battery and your device.
 
 ### Vocabs
 - **AI OCR:** Upload an image and get structured vocabulary out of it.
@@ -69,7 +63,7 @@ Tabslify is a powerful, multi-functional Android application with **ONE** goal: 
 The following features exist in the codebase but are gated to the developer build and are not part of the public release:
 
 - Gmail, Private Cloud, PC Manager and Remote Desktop
-- FocusGuard, Heise News, Date Calculator, Calendar and TikTok
+- Heise News, Date Calculator, Calendar and TikTok
 - Pushups / Ride Tracking and Suggestion
 - WhatsApp forwarding, voice notes, LAN/PC sync and cloud backup
 

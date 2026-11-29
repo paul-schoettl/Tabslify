@@ -170,7 +170,6 @@ dependencies {
     implementation(libs.firebase.messaging)
     implementation(libs.haze)
     implementation(libs.haze.blur)
-    implementation(libs.androidx.health.connect.client)
     testImplementation(libs.junit)
 }
 

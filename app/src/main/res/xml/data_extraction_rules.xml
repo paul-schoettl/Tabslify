@@ -32,12 +32,7 @@
         <exclude domain="database" path="ride_db-wal" />
         <exclude domain="database" path="ride_db-shm" />
         <exclude domain="database" path="ride_db-journal" />
-        <exclude domain="database" path="focusguard_db" />
-        <exclude domain="database" path="focusguard_db-wal" />
-        <exclude domain="database" path="focusguard_db-shm" />
-        <exclude domain="database" path="focusguard_db-journal" />
 
-        <exclude domain="sharedpref" path="focusguard_prefs.xml" />
         <exclude domain="sharedpref" path="noten.xml" />
         <exclude domain="sharedpref" path="home_location.xml" />
     </cloud-backup>
@@ -74,12 +69,7 @@
         <exclude domain="database" path="ride_db-wal" />
         <exclude domain="database" path="ride_db-shm" />
         <exclude domain="database" path="ride_db-journal" />
-        <exclude domain="database" path="focusguard_db" />
-        <exclude domain="database" path="focusguard_db-wal" />
-        <exclude domain="database" path="focusguard_db-shm" />
-        <exclude domain="database" path="focusguard_db-journal" />
 
-        <exclude domain="sharedpref" path="focusguard_prefs.xml" />
         <exclude domain="sharedpref" path="noten.xml" />
         <exclude domain="sharedpref" path="home_location.xml" />
     </device-transfer>

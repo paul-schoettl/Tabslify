@@ -9,7 +9,6 @@ import com.tabslify.core.objects.CloudBackup
 import com.tabslify.services.QuietHoursNotificationService
 import com.tabslify.services.QuietHoursNotificationService.Companion.workerHandler
 import com.tabslify.services.WhatsAppNotificationListener
-import com.tabslify.tabs.focusguard.monitoring.FocusGuardSummaryRunner
 import kotlinx.coroutines.CancellationException
 import java.time.Instant
 
@@ -23,7 +22,6 @@ class DailyDigestWorker(
             runDailyMusicSummary(appCtx)
             CloudBackup.backupNow(appCtx)
             postSchoolDaySummary(appCtx)
-            runCatching { FocusGuardSummaryRunner.run(appCtx) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

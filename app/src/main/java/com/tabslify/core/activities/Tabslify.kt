@@ -1,6 +1,7 @@
 package com.tabslify.core.activities
 
 import android.app.Application
+import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -33,9 +34,6 @@ import com.tabslify.quicksettingsfunctions.BatteryDataRepository
 import com.tabslify.quicksettingsfunctions.BatteryFeature
 import com.tabslify.quicksettingsfunctions.stopBatteryWorker
 import com.tabslify.tabs.ainotify.AI_NOTIFY_TOPIC
-import com.tabslify.tabs.focusguard.FocusGuardFeature
-import com.tabslify.tabs.focusguard.FocusGuardService
-import com.tabslify.tabs.focusguard.monitoring.cancelFocusGuardWorkers
 import com.tabslify.tabs.tiktok.TIKTOK_PUSH_TOPIC
 import com.tabslify.tabs.tiktok.TikTokDmClient
 import com.tabslify.tabs.tiktok.TikTokFrontier
@@ -50,6 +48,8 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import org.mozilla.javascript.ScriptableObject
 import java.time.Instant
+import androidx.work.WorkManager
+import androidx.core.content.edit
 import org.mozilla.javascript.Context as RhinoContext
 
 class Tabslify : Application() {
@@ -156,12 +156,38 @@ class Tabslify : Application() {
         if (!BatteryFeature.ENABLED) {
             stopBatteryWorker(this)
         }
-        com.tabslify.tabs.focusguard.data.FocusGuardRepository.init(this)
-        if (!FocusGuardFeature.ENABLED) {
-            stopService(Intent(this, FocusGuardService::class.java))
-            cancelFocusGuardWorkers(this)
-        }
+        cleanupFocusGuardRemnants()
         syncPrivateComponents()
+    }
+
+    private fun cleanupFocusGuardRemnants() {
+        val prefs = getSharedPreferences("app_prefs", MODE_PRIVATE)
+        if (prefs.getBoolean("focusguard_cleanup_done", false)) return
+        runCatching {
+            val wm = WorkManager.getInstance(this)
+            wm.cancelUniqueWork("focusguard_usage_log")
+            wm.cancelUniqueWork("focusguard_daily_reset")
+            wm.cancelUniqueWork("focusguard_study_reminder")
+            wm.cancelUniqueWork("focusguard_sync")
+        }
+        runCatching { deleteDatabase("focusguard_db") }
+        runCatching { deleteSharedPreferences("focusguard_prefs") }
+        runCatching {
+            prefs.edit { remove("service_focusguard") }
+        }
+        runCatching {
+            val nm = getSystemService(NotificationManager::class.java) ?: return@runCatching
+            nm.deleteNotificationChannel("focusguard_channel")
+            nm.deleteNotificationChannel("focusguard_service_channel")
+        }
+        runCatching {
+            stopService(
+                Intent().setComponent(
+                    ComponentName(packageName, "com.tabslify.tabs.focusguard.FocusGuardService")
+                )
+            )
+        }
+        prefs.edit { putBoolean("focusguard_cleanup_done", true) }
     }
 
     private fun syncPrivateComponents() {

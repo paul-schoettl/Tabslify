@@ -153,8 +153,6 @@ import androidx.compose.ui.zIndex
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
-import androidx.health.connect.client.HealthConnectClient
-import androidx.health.connect.client.PermissionController
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -207,7 +205,6 @@ private val prvtOnlyMenuItems = setOf(
     MenuItem.PRIVATE_CLOUD,
     MenuItem.REMOTEDESKTOP,
     MenuItem.PC_MANAGER,
-    MenuItem.FOCUSGUARD,
     MenuItem.HEISE_NEWS,
     MenuItem.DATECALCULATOR,
     MenuItem.TIKTOK,
@@ -1396,12 +1393,9 @@ private fun isUsageStatsGranted(context: Context): Boolean {
     return stats != null && stats.isNotEmpty()
 }
 
-private enum class PermissionAccess { RUNTIME, SPECIAL, HEALTH, AUTOMATIC, UNAVAILABLE }
+private enum class PermissionAccess { RUNTIME, SPECIAL, AUTOMATIC, UNAVAILABLE }
 
 private const val NOTIFICATION_LISTENER_PERMISSION = "NOTIFICATION_LISTENER"
-private const val HEALTH_PERMISSION_PREFIX = "android.permission.health."
-private const val HEALTH_READ_SLEEP = "android.permission.health.READ_SLEEP"
-private const val HEALTH_READ_BACKGROUND = "android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND"
 
 private val specialAccessPermissions = setOf(
     Manifest.permission.SYSTEM_ALERT_WINDOW,
@@ -1433,12 +1427,10 @@ private fun hasNotificationListenerAccess(context: Context): Boolean =
 private fun permissionDisplayName(permission: String): String =
     permission.removePrefix("android.permission.")
         .removePrefix("com.android.alarm.permission.")
-        .removePrefix("health.")
 
 private fun permissionAccess(context: Context, permission: String): PermissionAccess {
     if (permission == NOTIFICATION_LISTENER_PERMISSION) return PermissionAccess.SPECIAL
     if (permission in specialAccessPermissions) return PermissionAccess.SPECIAL
-    if (permission.startsWith(HEALTH_PERMISSION_PREFIX)) return PermissionAccess.HEALTH
     val info = try {
         context.packageManager.getPermissionInfo(permission, 0)
     } catch (_: PackageManager.NameNotFoundException) {
@@ -1467,12 +1459,6 @@ private fun featureAllowsPermission(context: Context, permission: String): Boole
 
     permission == Manifest.permission.ACCESS_LOCAL_NETWORK ->
         isFeatureEnabled(context, FeatureToggle.LOCAL_NETWORK)
-
-    permission == Manifest.permission.PACKAGE_USAGE_STATS ->
-        isFeatureEnabled(context, FeatureToggle.USAGE_STATS)
-
-    permission.startsWith(HEALTH_PERMISSION_PREFIX) ->
-        isFeatureEnabled(context, FeatureToggle.HEALTH)
 
     else -> true
 }
@@ -1518,8 +1504,6 @@ private fun PermissionButton(
     isSelected: Boolean,
     permRefreshKey: Int,
     usageStatsGranted: Boolean?,
-    healthGrantedPermissions: Set<String>?,
-    healthConnectAvailable: Boolean,
     buttonShape: RoundedCornerShape,
     borderBrush: Brush,
     onShowDetails: () -> Unit,
@@ -1533,14 +1517,11 @@ private fun PermissionButton(
     val granted = when (access) {
         PermissionAccess.AUTOMATIC -> true
         PermissionAccess.UNAVAILABLE -> false
-        PermissionAccess.HEALTH ->
-            healthGrantedPermissions?.contains(permission) ?: (syncGranted ?: false)
 
         else -> syncGranted ?: usageStatsGranted ?: false
     }
     val canRequest = !granted && when (access) {
         PermissionAccess.RUNTIME, PermissionAccess.SPECIAL -> true
-        PermissionAccess.HEALTH -> healthConnectAvailable
         PermissionAccess.AUTOMATIC, PermissionAccess.UNAVAILABLE -> false
     }
     val exactAlarmBatteryExempt = remember(permRefreshKey, permission) {
@@ -1668,11 +1649,6 @@ fun PermissionInfoScreen(onboarding: Boolean = false, onClose: (() -> Unit)? = n
             checkPermissionsForPrvt(context)
         }
     }
-    val healthPermissionLauncher = rememberLauncherForActivityResult(
-        PermissionController.createRequestPermissionResultContract()
-    ) {
-        permRefreshKey++
-    }
     var selectedPermission by remember { mutableStateOf<String?>(null) }
     var titleDialog by remember { mutableStateOf("") }
     var usagesDialog by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -1746,13 +1722,9 @@ fun PermissionInfoScreen(onboarding: Boolean = false, onClose: (() -> Unit)? = n
     val notificationPolicy1 = stringResource(R.string.permission_access_notification_policy)
     val manageExternalStorage1 = stringResource(R.string.permission_manage_external_storage)
     val accessSuperuser1 = stringResource(R.string.permission_access_superuser)
-    val healthReadSleep1 = stringResource(R.string.permission_health_read_sleep)
-    val healthReadBackground1 = stringResource(R.string.permission_health_read_background)
     val notificationListener1 =
         stringResource(R.string.permission_notification_listener_description)
-    val focusguardUsageDesc = stringResource(R.string.focusguard_perm_usage_desc)
-    val focusguardOverlayDesc = stringResource(R.string.focusguard_perm_overlay_desc)
-    val focusguardNotifDesc = stringResource(R.string.focusguard_perm_notifications_desc)
+    val usageStatsDesc = stringResource(R.string.permission_usage_stats_desc)
 
     val permissionUsages = remember(
         readMediaAudio1,
@@ -1804,12 +1776,7 @@ fun PermissionInfoScreen(onboarding: Boolean = false, onClose: (() -> Unit)? = n
         notificationPolicy1,
         manageExternalStorage1,
         accessSuperuser1,
-        healthReadSleep1,
-        healthReadBackground1,
         notificationListener1,
-        focusguardUsageDesc,
-        focusguardOverlayDesc,
-        focusguardNotifDesc,
         rideLocation,
         rideFgs,
         rideActivity
@@ -1826,7 +1793,6 @@ fun PermissionInfoScreen(onboarding: Boolean = false, onClose: (() -> Unit)? = n
                 postNotifications4,
                 postNotifications5,
                 postNotifications6,
-                focusguardNotifDesc,
                 rideFgs
             ),
             Manifest.permission.ACCESS_COARSE_LOCATION to listOf(
@@ -1851,11 +1817,10 @@ fun PermissionInfoScreen(onboarding: Boolean = false, onClose: (() -> Unit)? = n
                 rideActivity
             ),
             Manifest.permission.SYSTEM_ALERT_WINDOW to listOf(
-                systemAlertWindow1,
-                focusguardOverlayDesc
+                systemAlertWindow1
             ),
             Manifest.permission.PACKAGE_USAGE_STATS to listOf(
-                focusguardUsageDesc
+                usageStatsDesc
             ),
             Manifest.permission.FOREGROUND_SERVICE to listOf(
                 foregroundService1,
@@ -1961,12 +1926,6 @@ fun PermissionInfoScreen(onboarding: Boolean = false, onClose: (() -> Unit)? = n
             "android.permission.ACCESS_SUPERUSER" to listOf(
                 accessSuperuser1
             ),
-            HEALTH_READ_SLEEP to listOf(
-                healthReadSleep1
-            ),
-            HEALTH_READ_BACKGROUND to listOf(
-                healthReadBackground1
-            ),
             NOTIFICATION_LISTENER_PERMISSION to listOf(
                 notificationListener1
             )
@@ -1994,28 +1953,6 @@ fun PermissionInfoScreen(onboarding: Boolean = false, onClose: (() -> Unit)? = n
         val permissionBorderBrush = remember {
             Brush.linearGradient(colors = listOf(Accent, AccentDim))
         }
-        val healthConnectAvailable = remember(context) {
-            runCatching {
-                HealthConnectClient.getSdkStatus(context) == HealthConnectClient.SDK_AVAILABLE
-            }.getOrDefault(false)
-        }
-        val healthGrantedPermissions by produceState<Set<String>?>(
-            initialValue = null,
-            permRefreshKey,
-            healthConnectAvailable
-        ) {
-            value = if (!healthConnectAvailable) {
-                emptySet()
-            } else {
-                withContext(Dispatchers.IO) {
-                    runCatching {
-                        HealthConnectClient.getOrCreate(context)
-                            .permissionController
-                            .getGrantedPermissions()
-                    }.getOrNull()
-                }
-            }
-        }
         val permissionEntries = remember(context) {
             val entries = manifestPermissions(context)
                 .filter { featureAllowsPermission(context, it) }
@@ -2036,25 +1973,21 @@ fun PermissionInfoScreen(onboarding: Boolean = false, onClose: (() -> Unit)? = n
             stringResource(R.string.permission_notification_listener_label)
         val accessRuntimeLabel = stringResource(R.string.permission_access_runtime)
         val accessSpecialLabel = stringResource(R.string.permission_access_special)
-        val accessHealthLabel = stringResource(R.string.permission_access_health)
         val accessAutomaticLabel = stringResource(R.string.permission_access_automatic)
         val accessUnavailableLabel = stringResource(R.string.permission_access_unavailable)
         val sectionRuntimeLabel = stringResource(R.string.permission_section_runtime)
         val sectionSpecialLabel = stringResource(R.string.permission_section_special)
-        val sectionHealthLabel = stringResource(R.string.permission_section_health)
         val sectionAutomaticLabel = stringResource(R.string.permission_section_automatic)
         val sectionUnavailableLabel = stringResource(R.string.permission_section_unavailable)
         fun accessLabel(access: PermissionAccess): String = when (access) {
             PermissionAccess.RUNTIME -> accessRuntimeLabel
             PermissionAccess.SPECIAL -> accessSpecialLabel
-            PermissionAccess.HEALTH -> accessHealthLabel
             PermissionAccess.AUTOMATIC -> accessAutomaticLabel
             PermissionAccess.UNAVAILABLE -> accessUnavailableLabel
         }
         fun sectionLabel(access: PermissionAccess): String = when (access) {
             PermissionAccess.RUNTIME -> sectionRuntimeLabel
             PermissionAccess.SPECIAL -> sectionSpecialLabel
-            PermissionAccess.HEALTH -> sectionHealthLabel
             PermissionAccess.AUTOMATIC -> sectionAutomaticLabel
             PermissionAccess.UNAVAILABLE -> sectionUnavailableLabel
         }
@@ -2124,8 +2057,6 @@ fun PermissionInfoScreen(onboarding: Boolean = false, onClose: (() -> Unit)? = n
                                 isSelected = selectedPermission == permission,
                                 permRefreshKey = permRefreshKey,
                                 usageStatsGranted = usageStatsGranted,
-                                healthGrantedPermissions = healthGrantedPermissions,
-                                healthConnectAvailable = healthConnectAvailable,
                                 buttonShape = permissionButtonShape,
                                 borderBrush = permissionBorderBrush,
                                 onShowDetails = {
@@ -2134,15 +2065,11 @@ fun PermissionInfoScreen(onboarding: Boolean = false, onClose: (() -> Unit)? = n
                                     usagesDialog = explanations
                                 },
                                 onGrant = {
-                                    if (access == PermissionAccess.HEALTH) {
-                                        healthPermissionLauncher.launch(setOf(permission))
-                                    } else {
-                                        Config.requestPermissionForKey(
-                                            context,
-                                            permission,
-                                            permissionLauncher
-                                        )
-                                    }
+                                    Config.requestPermissionForKey(
+                                        context,
+                                        permission,
+                                        permissionLauncher
+                                    )
                                 }
                             )
                         }

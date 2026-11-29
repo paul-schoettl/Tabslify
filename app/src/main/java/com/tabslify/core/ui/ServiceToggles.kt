@@ -6,7 +6,6 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import com.tabslify.R
 import com.tabslify.core.objects.prvt
-import com.tabslify.quiethoursnotificationhelper.DailyDigestScheduler
 import com.tabslify.quiethoursnotificationhelper.stopAllSyncServices
 import com.tabslify.quicksettingsfunctions.BatteryFeature
 import com.tabslify.quicksettingsfunctions.ChargingTrackerService
@@ -15,10 +14,6 @@ import com.tabslify.quicksettingsfunctions.stopBatteryWorker
 import com.tabslify.services.QuietHoursNotificationService
 import com.tabslify.services.WhatsAppNotificationListener
 import com.tabslify.tabs.exploretab.ExploreLocationTracker
-import com.tabslify.tabs.focusguard.FocusGuardFeature
-import com.tabslify.tabs.focusguard.FocusGuardService
-import com.tabslify.tabs.focusguard.monitoring.cancelFocusGuardWorkers
-import com.tabslify.tabs.focusguard.monitoring.scheduleFocusGuardWorkers
 import com.tabslify.tabs.ridetracking.service.RideRecorder
 
 const val APP_PREFS_NAME = "app_prefs"
@@ -33,7 +28,6 @@ enum class ServiceToggle(
     val defaultEnabled: Boolean,
     val requiresPrvt: Boolean = false,
     val requiresBatteryFeature: Boolean = false,
-    val requiresFocusGuardFeature: Boolean = false,
     val gatedByMaster: Boolean = true,
     val isMaster: Boolean = false
 ) {
@@ -77,19 +71,11 @@ enum class ServiceToggle(
         R.string.hintergrund_aufzeichnung_der_batteriedaten,
         false,
         requiresBatteryFeature = true
-    ),
-    FOCUSGUARD(
-        "service_focusguard",
-        R.string.focusguard_tab,
-        R.string.focusguard_service_subtitle,
-        false,
-        requiresFocusGuardFeature = true
     );
 
     fun isAvailable(): Boolean {
         if (requiresPrvt && !prvt()) return false
         if (requiresBatteryFeature && !BatteryFeature.ENABLED) return false
-        if (requiresFocusGuardFeature && !FocusGuardFeature.ENABLED) return false
         return true
     }
 }
@@ -116,22 +102,6 @@ enum class FeatureToggle(
         R.string.feature_ride_tracking_title,
         R.string.feature_ride_tracking_desc,
         true,
-        FeatureGroup.TRACKING,
-        requiresPrvt = true
-    ),
-    HEALTH(
-        "feature_health",
-        R.string.feature_health_title,
-        R.string.feature_health_desc,
-        false,
-        FeatureGroup.TRACKING,
-        requiresPrvt = true
-    ),
-    USAGE_STATS(
-        "feature_usage_stats",
-        R.string.feature_usage_stats_title,
-        R.string.feature_usage_stats_desc,
-        false,
         FeatureGroup.TRACKING,
         requiresPrvt = true
     ),
@@ -228,24 +198,11 @@ fun applyServiceToggleStates(
         states[ServiceToggle.CHARGING] == true && master && BatteryFeature.ENABLED,
         notificationAllowed
     )
-    applyService(
-        context,
-        FocusGuardService::class.java,
-        states[ServiceToggle.FOCUSGUARD] == true && master && FocusGuardFeature.ENABLED,
-        notificationAllowed
-    )
 
     if (BatteryFeature.ENABLED && master && states[ServiceToggle.BATTERY] == true) {
         startBatteryWorker(context)
     } else {
         stopBatteryWorker(context)
-    }
-
-    if (FocusGuardFeature.ENABLED && master && states[ServiceToggle.FOCUSGUARD] == true) {
-        scheduleFocusGuardWorkers(context)
-        DailyDigestScheduler.schedule(context)
-    } else {
-        cancelFocusGuardWorkers(context)
     }
 }
 
@@ -296,14 +253,12 @@ private fun applyService(
     if (cls == WhatsAppNotificationListener::class.java) return
 
     val intent = Intent(context, cls)
-    val permissionOk = !(cls == QuietHoursNotificationService::class.java ||
-            cls == FocusGuardService::class.java) || notificationAllowed
+    val permissionOk = cls != QuietHoursNotificationService::class.java || notificationAllowed
 
     if (enabled && permissionOk) {
         when (cls) {
             QuietHoursNotificationService::class.java,
-            ChargingTrackerService::class.java,
-            FocusGuardService::class.java -> ContextCompat.startForegroundService(
+            ChargingTrackerService::class.java -> ContextCompat.startForegroundService(
                 context,
                 intent
             )

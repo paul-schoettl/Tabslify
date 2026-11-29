@@ -5,15 +5,12 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Context.MODE_PRIVATE
 import android.content.Intent
-import androidx.core.content.ContextCompat
 import com.tabslify.quiethoursnotificationhelper.DailyDigestScheduler
 import com.tabslify.core.objects.prvt
 import com.tabslify.services.BlockedNotificationReceiver
 import com.tabslify.services.QuietHoursNotificationService.Companion.schedulePodcastCheck
 import com.tabslify.services.QuietHoursNotificationService
 import com.tabslify.tabs.exploretab.ExploreLocationTracker
-import com.tabslify.tabs.focusguard.FocusGuardService
-import com.tabslify.tabs.focusguard.FocusGuardFeature
 import com.tabslify.widget.TabslifyMixWidget
 
 class BootReceiver : BroadcastReceiver() {
@@ -45,29 +42,6 @@ class BootReceiver : BroadcastReceiver() {
             QuietHoursNotificationService.ensureRunning(context)
             try {
                 schedulePodcastCheck(context)
-            } catch (_: Exception) {
-            }
-        }
-
-        if (FocusGuardFeature.ENABLED && prefs.getBoolean("service_focusguard", false)) {
-            try {
-                ContextCompat.startForegroundService(
-                    context,
-                    Intent(context, FocusGuardService::class.java)
-                )
-            } catch (_: Exception) {
-                try {
-                    context.startService(Intent(context, FocusGuardService::class.java))
-                } catch (_: Exception) {
-                }
-            }
-            try {
-                com.tabslify.tabs.focusguard.monitoring.scheduleFocusGuardWorkers(context)
-            } catch (_: Exception) {
-            }
-        } else if (!FocusGuardFeature.ENABLED) {
-            try {
-                com.tabslify.tabs.focusguard.monitoring.cancelFocusGuardWorkers(context)
             } catch (_: Exception) {
             }
         }

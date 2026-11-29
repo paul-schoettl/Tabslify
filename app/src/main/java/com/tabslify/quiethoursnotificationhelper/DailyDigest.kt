@@ -22,7 +22,6 @@ import com.tabslify.core.objects.prvt
 import com.tabslify.core.objects.tNotify
 import com.tabslify.services.QuietHoursNotificationService.Companion.SCHOOL_SUMMARY_CHANNEL_ID
 import com.tabslify.services.QuietHoursNotificationService.Companion.SCHOOL_SUMMARY_NOTIF_ID
-import com.tabslify.tabs.focusguard.data.FocusGuardConfig
 import com.tabslify.tabs.mediaplayer.MediaAnalyticsManager
 import java.time.Instant
 import java.time.LocalDateTime
@@ -234,10 +233,9 @@ object DailyDigestScheduler {
 
     private fun enqueue(context: Context, policy: ExistingWorkPolicy) {
         try {
-            FocusGuardConfig.init(context)
             val req = OneTimeWorkRequestBuilder<DailyDigestWorker>()
                 .setInitialDelay(
-                    millisUntilNextHour(FocusGuardConfig.dailySummaryHour),
+                    millisUntilNextHour(DIGEST_HOUR),
                     TimeUnit.MILLISECONDS
                 )
                 .setConstraints(
@@ -261,3 +259,4 @@ object DailyDigestScheduler {
 }
 
 private const val MIN_DIGEST_DELAY_MS = 60_000L
+private const val DIGEST_HOUR = 20
