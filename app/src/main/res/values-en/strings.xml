@@ -54,7 +54,6 @@
     <string name="so_bedienst_du_den_ki">How to use the AI chat:\n\n1. Use the history icon to open your chats and start a new chat with +.\n2. Tap the input field at the bottom and type your question.\n3. Use the three-dot menu to rename the chat, set instructions or delete it.\n4. Long-press a message to copy, edit, delete or regenerate it.\n5. With vision models, use the image icon to attach a photo.\n6. The AI uses the latest messages of the current chat as context.</string>
     <string name="so_bedienst_du_den_browser">How to use the browser:\n\n1. Enter a web address in the address bar or a search term.\n2. Confirm with Enter / tap the Open button to load the page.</string>
     <string name="so_bedienst_du_die_schnellubersicht">How to use the quick overview:\n\n1. Scroll through the tiles for battery history, network info and charging statistics.\n2. Tap a tile to show details.</string>
-    <string name="so_bedienst_du_die_galerie">How to use the gallery:\n\n1. Swipe up and down to browse through your photos and videos.\n2. Tap an image to open it fullscreen.\n3. Pinch two fingers apart to zoom.</string>
     <string name="so_bedienst_du_den_passwort">How to use the password manager:\n\n1. Tap the plus icon to create a new entry with name, username, password, URL and notes.\n2. Use the magic-wand icon to generate strong passwords automatically.\n3. Optionally store a 2FA secret per entry (scan a QR code or enter a Base32 key) – the 6-digit code is then regenerated every 30 seconds.\n4. Tap an entry to see details, show/hide the password or copy it.\n5. Use the search to quickly find entries.\n\nAll passwords and keys are stored encrypted.</string>
     <string name="so_bedienst_du_das_wetter">How to use the weather:\n\n1. On first launch your location is requested to load the local weather.\n2. Swipe sideways to switch between current weather, hourly and daily forecast.\n3. Pull the view down to refresh the data.</string>
     <string name="so_bedienst_du_den_rekorder">How to use the recorder:\n\n1. Tap the record button to start a voice note.\n2. Tap again to stop and save the recording.\n3. Tap a recording in the list to play it.\n4. Long-press a recording to rename or delete it.\n\nAll recordings stay local on the device.</string>
@@ -109,7 +108,7 @@
     <string name="quiethoursnotificationservice_dauerhafte_benachrichtigungen">QuietHoursNotificationService: persistent notifications</string>
     <string name="chargingtrackerservice_ladeuberwachung">ChargingTrackerService: charging monitoring</string>
     <string name="audioforegroundservice_audioaufnahmen">AudioForegroundService: audio recordings</string>
-    <string name="gallerytab_anzeige_von_bildern_und">GalleryTab: displaying images and videos from the gallery</string>
+    <string name="gallerytab_anzeige_von_bildern_und">Display of images from the gallery for notifications and the PC dashboard</string>
     <string name="bootreceiver_starten_von_quiethoursnotificationservice_beim">BootReceiver: starting QuietHoursNotificationService at device boot</string>
     <string name="audiorecordertab_audioforegroundservice_audioaufnahmen_mit_mikrofon">AudioRecorderTab &amp; AudioForegroundService: audio recordings with the microphone</string>
     <string name="quiethoursnotificationservice_anfrage_zum_ignorieren_von">QuietHoursNotificationService: request to ignore battery optimizations for reliable background services</string>
@@ -240,7 +239,6 @@
     <string name="ai_tab">AI Tab</string>
     <string name="browser">Browser</string>
     <string name="schnellzugriff">Quick access</string>
-    <string name="gallerie">Gallery</string>
     <string name="authenticator">Authenticator</string>
     <string name="wetter">Weather</string>
     <string name="recorder">Recorder</string>
@@ -655,7 +653,6 @@
     <string name="zugriff_auf_medien_benotigt">Media access required</string>
     <string name="berechtigung_erteilen">Grant permission</string>
     <string name="keine_medien_gefunden">No media found</string>
-    <string name="fullscreen">Fullscreen</string>
     <string name="kein_betreff_2">(No subject)</string>
     <string name="ki_zusammenfassung">AI summary</string>
     <string name="verbindungsfehler">Connection error: %1$s</string>

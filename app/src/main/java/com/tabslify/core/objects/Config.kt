@@ -90,8 +90,6 @@ object Config {
         MenuItem.PRIVATE_CLOUD to R.string.so_bedienst_du_die_private,
         MenuItem.AITAB to R.string.so_bedienst_du_den_ki,
         MenuItem.BROWSER to R.string.so_bedienst_du_den_browser,
-        MenuItem.QUICK to R.string.so_bedienst_du_die_schnellubersicht,
-        MenuItem.GALLERY to R.string.so_bedienst_du_die_galerie,
         MenuItem.AUTHENTICATOR to R.string.so_bedienst_du_den_passwort,
         MenuItem.WEATHER to R.string.so_bedienst_du_das_wetter,
         MenuItem.RECORDER to R.string.so_bedienst_du_den_rekorder,

@@ -71,7 +71,6 @@
     <string name="so_bedienst_du_den_ki">So bedienst du den KI-Chat:\n\n1. Über das Verlaufs-Symbol öffnest du deine Chats und startest mit + einen neuen Chat.\n2. Tippe unten ins Eingabefeld und schreibe deine Frage.\n3. Über das Drei-Punkte-Menü benennst du den Chat um, hinterlegst eine Anweisung oder löschst ihn.\n4. Lange auf eine Nachricht drücken: kopieren, bearbeiten, löschen oder neu generieren.\n5. Bei Vision-Modellen hängst du über das Bild-Symbol ein Foto an.\n6. Die KI nutzt die letzten Nachrichten des aktuellen Chats als Kontext.</string> <!-- app/src/main/java/com/tabslify/core/objects/Config.kt:82 -->
     <string name="so_bedienst_du_den_browser">So bedienst du den Browser:\n\n1. Gib eine Webadresse in die Adresszeile ein oder einen Suchbegriff.\n2. Bestätige mit Enter / Tippe auf den Öffnen-Button, um die Seite zu laden.</string> <!-- app/src/main/java/com/tabslify/core/objects/Config.kt:83 -->
     <string name="so_bedienst_du_die_schnellubersicht">So bedienst du die Schnellübersicht:\n\n1. Scrolle durch die Kacheln für Akku-Verlauf, Netzwerk-Infos und Lade-Statistiken.\n2. Tippe eine Kachel an, um Details einzublenden.</string> <!-- app/src/main/java/com/tabslify/core/objects/Config.kt:84 -->
-    <string name="so_bedienst_du_die_galerie">So bedienst du die Galerie:\n\n1. Wische nach oben und unten, um durch deine Fotos und Videos zu blättern.\n2. Tippe ein Bild an, um es im Vollbild zu öffnen.\n3. Ziehe zwei Finger auseinander, um zu zoomen.</string> <!-- app/src/main/java/com/tabslify/core/objects/Config.kt:85 -->
     <string name="so_bedienst_du_den_passwort">So bedienst du den Passwort-Manager:\n\n1. Tippe auf das Plus-Symbol, um einen neuen Eintrag mit Name, Benutzername, Passwort, URL und Notizen anzulegen.\n2. Über das Zauberstab-Symbol erzeugst du starke Passwörter automatisch.\n3. Optional hinterlegst du pro Eintrag ein 2FA-Secret (QR-Code scannen oder Base32-Schlüssel eingeben) – der 6-stellige Code wird dann alle 30 Sekunden neu erzeugt.\n4. Tippe einen Eintrag an, um Details zu sehen, das Passwort ein-/auszublenden oder es zu kopieren.\n5. Nutze die Suche, um Einträge schnell zu finden.\n\nAlle Passwörter und Schlüssel werden verschlüsselt gespeichert.</string> <!-- app/src/main/java/com/tabslify/core/objects/Config.kt:86 -->
     <string name="so_bedienst_du_das_wetter">So bedienst du das Wetter:\n\n1. Beim ersten Öffnen wird dein Standort abgefragt, um das lokale Wetter zu laden.\n2. Wische seitwärts, um zwischen aktuellem Wetter, Stunden- und Tagesvorhersage zu wechseln.\n3. Ziehe die Ansicht nach unten, um die Daten zu aktualisieren.</string> <!-- app/src/main/java/com/tabslify/core/objects/Config.kt:87 -->
     <string name="so_bedienst_du_den_rekorder">So bedienst du den Rekorder:\n\n1. Tippe auf den Aufnahme-Knopf, um eine Sprachnotiz zu starten.\n2. Tippe erneut, um die Aufnahme zu stoppen und zu speichern.\n3. Tippe eine Aufnahme in der Liste an, um sie abzuspielen.\n4. Halte eine Aufnahme gedrückt, um sie umzubenennen oder zu löschen.\n\nAlle Aufnahmen bleiben lokal auf dem Gerät.</string> <!-- app/src/main/java/com/tabslify/core/objects/Config.kt:89 -->
@@ -139,7 +138,7 @@
     <string name="chargingtrackerservice_ladeuberwachung">ChargingTrackerService: Ladeüberwachung</string> <!-- app/src/main/java/com/tabslify/core/ui/LandingPage.kt:1031 -->
     <string name="audioforegroundservice_audioaufnahmen">AudioForegroundService: Audioaufnahmen</string> <!-- app/src/main/java/com/tabslify/core/ui/LandingPage.kt:1032 -->
     <!-- app/src/main/java/com/tabslify/core/ui/LandingPage.kt:1034 | LandingPage.kt:1127 -->
-    <string name="gallerytab_anzeige_von_bildern_und">GalleryTab: Anzeige von Bildern und Videos aus der Galerie</string> <!-- app/src/main/java/com/tabslify/core/ui/LandingPage.kt:1035 -->
+    <string name="gallerytab_anzeige_von_bildern_und">Anzeige von Bildern aus der Galerie für Benachrichtigungen und das PC-Dashboard</string> <!-- app/src/main/java/com/tabslify/core/ui/LandingPage.kt:1035 -->
     <!-- app/src/main/java/com/tabslify/core/ui/LandingPage.kt:1037 | LandingPage.kt:1128 -->
     <string name="bootreceiver_starten_von_quiethoursnotificationservice_beim">BootReceiver: Starten von QuietHoursNotificationService beim Gerätestart</string> <!-- app/src/main/java/com/tabslify/core/ui/LandingPage.kt:1041 -->
     <string name="audiorecordertab_audioforegroundservice_audioaufnahmen_mit_mikrofon">AudioRecorderTab &amp; AudioForegroundService: Audioaufnahmen mit Mikrofon</string> <!-- app/src/main/java/com/tabslify/core/ui/LandingPage.kt:1044 -->
@@ -277,7 +276,6 @@
     <string name="ai_tab">AI Tab</string> <!-- app/src/main/java/com/tabslify/core/ui/PrivateTabslifyApp.kt:221 -->
     <string name="browser">Browser</string> <!-- app/src/main/java/com/tabslify/core/ui/PrivateTabslifyApp.kt:226 -->
     <string name="schnellzugriff">Schnellzugriff</string> <!-- app/src/main/java/com/tabslify/core/ui/PrivateTabslifyApp.kt:231 -->
-    <string name="gallerie">Gallerie</string> <!-- app/src/main/java/com/tabslify/core/ui/PrivateTabslifyApp.kt:236 -->
     <string name="authenticator">Authenticator</string> <!-- app/src/main/java/com/tabslify/core/ui/PrivateTabslifyApp.kt:244 -->
     <string name="wetter">Wetter</string> <!-- app/src/main/java/com/tabslify/core/ui/PrivateTabslifyApp.kt:249 -->
     <string name="recorder">Recorder</string> <!-- app/src/main/java/com/tabslify/core/ui/PrivateTabslifyApp.kt:286 -->
@@ -1204,12 +1202,9 @@
     <string name="wochen_und_tage" tools:ignore="PluralsCandidate">%1$d Wochen und %2$d Tage</string> <!-- app/src/main/java/com/tabslify/tabs/DateCalculatorTab.kt:115  ||  %1$s=(daysDifference!! / 7), %2$s=(daysDifference!! % 7) -->
     <string name="zurucksetzen">Zurücksetzen</string> <!-- app/src/main/java/com/tabslify/tabs/DateCalculatorTab.kt:136 -->
     <string name="datum_auswahlen">Datum auswählen</string> <!-- app/src/main/java/com/tabslify/tabs/DateCalculatorTab.kt:200 -->
-    <string name="zugriff_auf_medien_benotigt">Zugriff auf Medien benötigt</string> <!-- app/src/main/java/com/tabslify/tabs/GalleryTab.kt:156 -->
-    <string name="berechtigung_erteilen">Berechtigung erteilen</string> <!-- app/src/main/java/com/tabslify/tabs/GalleryTab.kt:163 | MediaPlayerTab.kt:332 -->
-    <string name="keine_medien_gefunden">Keine Medien gefunden</string> <!-- app/src/main/java/com/tabslify/tabs/GalleryTab.kt:183 | MediaPlayerTab.kt:763 -->
-    <string name="fullscreen">Fullscreen</string> <!-- app/src/main/java/com/tabslify/tabs/GalleryTab.kt:393 -->
-    <!-- app/src/main/java/com/tabslify/tabs/GalleryTab.kt:502  ||  %1$s=e.message -->
-    <!-- app/src/main/java/com/tabslify/tabs/GalleryTab.kt:540  ||  %1$s=e.message -->
+    <string name="zugriff_auf_medien_benotigt">Zugriff auf Medien benötigt</string> <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/Gallery.kt -->
+    <string name="berechtigung_erteilen">Berechtigung erteilen</string> <!-- app/src/main/java/com/tabslify/tabs/mediaplayer/MediaPlayerTab.kt:332 -->
+    <string name="keine_medien_gefunden">Keine Medien gefunden</string> <!-- app/src/main/java/com/tabslify/tabs/mediaplayer/MediaPlayerTab.kt:763 -->
     <string name="kein_betreff_2">(Kein Betreff)</string> <!-- app/src/main/java/com/tabslify/tabs/GmailTab.kt:117 -->
     <string name="ki_zusammenfassung">KI-Zusammenfassung</string> <!-- app/src/main/java/com/tabslify/tabs/GmailTab.kt:498 -->
     <string name="verbindungsfehler">Verbindungsfehler: %1$s</string> <!-- app/src/main/java/com/tabslify/tabs/GmailTab.kt:134  ||  %1$s=e.message -->

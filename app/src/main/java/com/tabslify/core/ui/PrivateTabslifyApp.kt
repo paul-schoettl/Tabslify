@@ -77,7 +77,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Android
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Cloud
@@ -91,7 +90,6 @@ import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.MusicVideo
 import androidx.compose.material.icons.filled.Newspaper
-import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Security
@@ -204,14 +202,12 @@ import com.tabslify.tabs.ApkmInstallerTabContent
 import com.tabslify.tabs.BrowserTabContent
 import com.tabslify.tabs.CalendarTabContent
 import com.tabslify.tabs.DateCalculatorContent
-import com.tabslify.tabs.GalleryTab
 import com.tabslify.tabs.GmailTabContent
 import com.tabslify.tabs.HeiseNewsTabContent
 import com.tabslify.tabs.MovieDiscoveryTabContent
 import com.tabslify.tabs.NotizenApp
 import com.tabslify.tabs.OtherBucketViewer
 import com.tabslify.tabs.PCManagerTab
-import com.tabslify.tabs.QuickSettingsTabContent
 import com.tabslify.tabs.SuggestionTabContent
 import com.tabslify.tabs.WeatherTabContent
 import com.tabslify.tabs.tiktok.TikTokTabContent
@@ -269,19 +265,6 @@ enum class MenuItem(
         R.string.browser,
         "🌐",
         {}
-    ),
-    QUICK(
-        R.string.schnellzugriff,
-        "⚡",
-        { QuickSettingsTabContent() }
-    ),
-    GALLERY(
-        R.string.gallerie,
-        "🖼️",
-        { setGesturesEnabled ->
-            LaunchedEffect(Unit) { setGesturesEnabled(true) }
-            GalleryTab()
-        }
     ),
     AUTHENTICATOR(
         R.string.authenticator,
@@ -375,11 +358,6 @@ enum class MenuItem(
         "💪",
         { FitnessTabContent() }
     ),
-    FOCUSGUARD(
-        R.string.focusguard_tab,
-        "🛡️",
-        { FocusGuardTabContent() }
-    ),
     SUGGESTION(
         R.string.suggestion_tab,
         "💡",
@@ -392,8 +370,6 @@ val MenuItem.iconVector: ImageVector
         MenuItem.PRIVATE_CLOUD -> Icons.Default.Cloud
         MenuItem.AITAB -> Icons.Default.AutoAwesome
         MenuItem.BROWSER -> Icons.Default.Public
-        MenuItem.QUICK -> Icons.Default.Bolt
-        MenuItem.GALLERY -> Icons.Default.PhotoLibrary
         MenuItem.AUTHENTICATOR -> Icons.Default.Lock
         MenuItem.WEATHER -> Icons.Default.WbSunny
         MenuItem.RECORDER -> Icons.Default.Mic
@@ -507,7 +483,6 @@ fun PrivateTabslifyApp(
         gesturesEnabled = when (selectedMenuItem) {
             MenuItem.EXPLORE -> false
             MenuItem.REMOTEDESKTOP -> false
-            MenuItem.GALLERY -> false
             else -> true
         }
     }
