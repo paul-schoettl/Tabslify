@@ -173,10 +173,13 @@ class Tabslify : Application() {
         runCatching { deleteDatabase("focusguard_db") }
         runCatching { deleteSharedPreferences("focusguard_prefs") }
         runCatching {
-            prefs.edit { remove("service_focusguard") }
+            prefs.edit {
+                remove("service_focusguard")
+                putBoolean("focusguard_cleanup_done", true)
+            }
         }
         runCatching {
-            val nm = getSystemService(NotificationManager::class.java) ?: return@runCatching
+            val nm = getSystemService(NotificationManager::class.java)
             nm.deleteNotificationChannel("focusguard_channel")
             nm.deleteNotificationChannel("focusguard_service_channel")
         }
@@ -187,7 +190,6 @@ class Tabslify : Application() {
                 )
             )
         }
-        prefs.edit { putBoolean("focusguard_cleanup_done", true) }
     }
 
     private fun syncPrivateComponents() {
