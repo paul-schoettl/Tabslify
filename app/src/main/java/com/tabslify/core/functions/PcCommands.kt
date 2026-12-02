@@ -21,6 +21,8 @@ object PcCommands {
     const val LAMP_ON = "lamp_on"
     const val LAMP_TOGGLE = "lamp_toggle"
     const val SWITCH_SET = "switch_set"
+    const val SHUTTER_OPEN = "shutter_open"
+    const val SHUTTER_CLOSE = "shutter_close"
 
     fun queueLampToggle(desired: Boolean, source: String) {
         queue(
@@ -56,6 +58,18 @@ object PcCommands {
                     add("steckdose")
                     add("steckdose2")
                 }
+            },
+            cooldownMs = 0
+        )
+    }
+
+    fun queueShutterMove(open: Boolean, source: String) {
+        queue(
+            if (open) SHUTTER_OPEN else SHUTTER_CLOSE,
+            source,
+            buildJsonObject {
+                put("action", if (open) "open" else "close")
+                put("target", "all")
             },
             cooldownMs = 0
         )

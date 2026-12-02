@@ -2351,6 +2351,12 @@
     <string name="lamp_widget_label">Lamp</string>
     <string name="lamp_widget_label_gaming">Lamp (gaming mode)</string>
     <string name="hose_widget_label">Light hoses</string>
+    <string name="shutter_widget_label">Roller shutters</string>
+    <string name="shutter_widget_up">Raise roller shutters</string>
+    <string name="shutter_widget_down">Lower roller shutters</string>
+    <string name="shutter_widget_percent">%1$d %%</string>
+    <string name="shutter_widget_pair">%1$d|%2$d</string>
+    <string name="shutter_widget_unavailable">—</string>
     <string name="home_bar_widget_label">CommandCode + lamp</string>
     <string name="home_bar_widget_description">Bar with CommandCode usage and lamp switch</string>
     <string name="home_bar_widget_charging">Charging…</string>

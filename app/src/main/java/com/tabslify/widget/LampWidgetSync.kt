@@ -124,6 +124,16 @@ object LampWidgetSync {
                 }.onEach { change ->
                     applyHoseRecord(appContext, change.record.toString())
                 }.launchIn(this)
+                channel.postgresChangeFlow<PostgresAction.Update>(schema = "public") {
+                    table = "shutter_state"
+                }.onEach { change ->
+                    applyShutterRecord(appContext, change.record.toString())
+                }.launchIn(this)
+                channel.postgresChangeFlow<PostgresAction.Insert>(schema = "public") {
+                    table = "shutter_state"
+                }.onEach { change ->
+                    applyShutterRecord(appContext, change.record.toString())
+                }.launchIn(this)
                 channel.subscribe(blockUntilSubscribed = true)
                 Log.i(TAG, "Lampen-Realtime aktiv")
             }.onFailure {
@@ -152,6 +162,16 @@ object LampWidgetSync {
             if (name.isBlank()) null else HandyLampClient.HoseState.valueOf(name)
         }.getOrNull() ?: return
         val changed = HandyLampClient.applyRemoteHoseState(appContext, state)
+        if (changed) updateIcon(appContext)
+    }
+
+    private fun applyShutterRecord(appContext: Context, record: String) {
+        val json = runCatching { JSONObject(record) }.getOrNull() ?: return
+        val id = json.optString("id")
+        if (id.isBlank() || json.isNull("percent_closed")) return
+        val percent = json.optInt("percent_closed")
+        val moving = json.optBoolean("moving", false)
+        val changed = HandyLampClient.applyRemoteShutter(appContext, id, percent, moving)
         if (changed) updateIcon(appContext)
     }
 }
