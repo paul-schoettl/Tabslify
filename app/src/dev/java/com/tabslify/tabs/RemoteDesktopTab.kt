@@ -1,6 +1,8 @@
 package com.tabslify.tabs
 
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -45,90 +47,119 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
 import com.tabslify.R
+import com.tabslify.core.activities.Tabslify.Companion.appScope
+import com.tabslify.core.objects.Config.requestPermission
 import com.tabslify.core.objects.prvt
 import com.tabslify.core.ui.AccentViolet
 import com.tabslify.core.ui.AppBackground
 import com.tabslify.core.ui.BgCard
 import com.tabslify.core.ui.TextPrimary
 import com.tabslify.core.ui.TextSecondary
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.Duration.Companion.milliseconds
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RemoteDesktopTabContent() {
     val context = LocalContext.current
     val resources = LocalResources.current
-    val verboten = stringResource(R.string.forbidden)
+    val forbiddenText = stringResource(R.string.forbidden)
     if (!prvt()) {
-        Toast.makeText(context, verboten, Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, forbiddenText, Toast.LENGTH_SHORT).show()
         return
     }
 
-    var liste by remember { mutableStateOf(StreamdProfile.laden(context)) }
-    var auswahl by remember { mutableIntStateOf(StreamdProfile.auswahl(context)) }
-    var profil by remember { mutableStateOf(liste.getOrNull(auswahl) ?: StreamProfil()) }
-    var portText by remember { mutableStateOf((liste.getOrNull(auswahl) ?: StreamProfil()).port.toString()) }
-    var erweitert by remember { mutableStateOf(false) }
-    var streamAktiv by remember { mutableStateOf(false) }
-    var hinweis by remember { mutableStateOf<String?>(null) }
+    var profiles by remember { mutableStateOf(StreamdProfile.load(context)) }
+    var selectedIndex by remember { mutableIntStateOf(StreamdProfile.selection(context)) }
+    var profile by remember { mutableStateOf(profiles.getOrNull(selectedIndex) ?: StreamProfile()) }
+    var portText by remember { mutableStateOf((profiles.getOrNull(selectedIndex) ?: StreamProfile()).port.toString()) }
+    var advancedExpanded by remember { mutableStateOf(false) }
+    var streamActive by remember { mutableStateOf(false) }
+    var notice by remember { mutableStateOf<String?>(null) }
 
-    if (streamAktiv) {
-        StreamdBildschirm(profil = profil, onZurueck = { streamAktiv = false })
+    if (streamActive) {
+        StreamdScreen(profile = profile, onBack = { streamActive = false })
         return
     }
 
-    fun auswahlUebernehmen(index: Int) {
-        val gewaehlt = liste.getOrNull(index) ?: return
-        auswahl = index
-        profil = gewaehlt
-        portText = gewaehlt.port.toString()
-        hinweis = null
-        StreamdProfile.speichern(context, liste, index)
+    fun applySelection(index: Int) {
+        val chosen = profiles.getOrNull(index) ?: return
+        selectedIndex = index
+        profile = chosen
+        portText = chosen.port.toString()
+        notice = null
+        StreamdProfile.save(context, profiles, index)
     }
 
-    fun aktuell(): StreamProfil {
+    fun currentProfile(): StreamProfile {
         val port = portText.toIntOrNull() ?: 0
-        return profil.copy(
-            name = profil.name.trim(),
-            host = profil.host.trim(),
+        return profile.copy(
+            name = profile.name.trim(),
+            host = profile.host.trim(),
             port = port,
-            pcName = profil.pcName.trim(),
-            mac = profil.mac.trim()
+            pcName = profile.pcName.trim(),
+            mac = profile.mac.trim()
         )
     }
 
-    fun speichern() {
-        val eintrag = aktuell().let { it.copy(name = it.name.ifBlank { it.host }) }
-        if (eintrag.name.isBlank()) return
-        val neue = liste.toMutableList()
-        val vorhanden = neue.indexOfFirst { it.name == eintrag.name }
-        if (vorhanden >= 0) {
-            neue[vorhanden] = eintrag
-            auswahl = vorhanden
+    fun saveProfile() {
+        val entry = currentProfile().let { it.copy(name = it.name.ifBlank { it.host }) }
+        if (entry.name.isBlank()) return
+        val updated = profiles.toMutableList()
+        val existingIndex = updated.indexOfFirst { it.name == entry.name }
+        if (existingIndex >= 0) {
+            updated[existingIndex] = entry
+            selectedIndex = existingIndex
         } else {
-            neue.add(eintrag)
-            auswahl = neue.lastIndex
+            updated.add(entry)
+            selectedIndex = updated.lastIndex
         }
-        liste = neue
-        profil = eintrag
-        portText = eintrag.port.toString()
-        StreamdProfile.speichern(context, neue, auswahl)
+        profiles = updated
+        profile = entry
+        portText = entry.port.toString()
+        StreamdProfile.save(context, updated, selectedIndex)
     }
 
-    fun loeschen() {
-        if (liste.isEmpty()) return
-        val neue = liste.toMutableList()
-        neue.removeAt(auswahl.coerceIn(0, neue.lastIndex))
-        val rest = if (neue.isEmpty()) listOf(StreamProfil()) else neue
-        liste = rest
-        auswahl = 0
-        profil = rest[0]
-        portText = rest[0].port.toString()
-        StreamdProfile.speichern(context, rest, 0)
+    fun deleteProfile() {
+        if (profiles.isEmpty()) return
+        val updated = profiles.toMutableList()
+        updated.removeAt(selectedIndex.coerceIn(0, updated.lastIndex))
+        val remaining = if (updated.isEmpty()) listOf(StreamProfile()) else updated
+        profiles = remaining
+        selectedIndex = 0
+        profile = remaining[0]
+        portText = remaining[0].port.toString()
+        StreamdProfile.save(context, remaining, 0)
     }
 
-    val portGueltig = portText.toIntOrNull()?.let { it in 1..65535 } == true
-    val startBereit = profil.host.isNotBlank() && portGueltig
+    val wgPermission = WIREGUARD_PERMISSION
+
+    fun startStream() {
+        appScope.launch {
+            val entry = currentProfile()
+            if (!entry.isValid) {
+                notice = resources.getString(R.string.stream_ungueltig)
+                return@launch
+            }
+            profile = entry.copy(name = entry.name.ifBlank { entry.host })
+            saveProfile()
+            notice = null
+            streamActive = true
+        }
+    }
+
+    val wgLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (!granted) notice = resources.getString(R.string.stream_vpn_rechte)
+    }
+
+    val portValid = portText.toIntOrNull()?.let { it in 1..65535 } == true
+    val startReady = profile.host.isNotBlank() && portValid
 
     AppBackground(Modifier.fillMaxSize()) {
         Card(
@@ -150,34 +181,34 @@ fun RemoteDesktopTabContent() {
                 Text(stringResource(R.string.stream_hinweis), color = TextSecondary)
                 val autoText = stringResource(R.string.stream_auto)
 
-                var profilOffen by remember { mutableStateOf(false) }
+                var profileMenuOpen by remember { mutableStateOf(false) }
                 ExposedDropdownMenuBox(
-                    expanded = profilOffen,
-                    onExpandedChange = { profilOffen = it }
+                    expanded = profileMenuOpen,
+                    onExpandedChange = { profileMenuOpen = it }
                 ) {
                     OutlinedTextField(
-                        value = liste.getOrNull(auswahl)?.anzeige ?: "",
+                        value = profiles.getOrNull(selectedIndex)?.displayName ?: "",
                         onValueChange = {},
                         readOnly = true,
                         singleLine = true,
                         label = { Text(stringResource(R.string.stream_profil)) },
                         trailingIcon = {
-                            ExposedDropdownMenuDefaults.TrailingIcon(expanded = profilOffen)
+                            ExposedDropdownMenuDefaults.TrailingIcon(expanded = profileMenuOpen)
                         },
                         modifier = Modifier
                             .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
                             .fillMaxWidth()
                     )
                     ExposedDropdownMenu(
-                        expanded = profilOffen,
-                        onDismissRequest = { profilOffen = false }
+                        expanded = profileMenuOpen,
+                        onDismissRequest = { profileMenuOpen = false }
                     ) {
-                        liste.forEachIndexed { index, eintrag ->
+                        profiles.forEachIndexed { index, entry ->
                             DropdownMenuItem(
-                                text = { Text(eintrag.anzeige) },
+                                text = { Text(entry.displayName) },
                                 onClick = {
-                                    profilOffen = false
-                                    auswahlUebernehmen(index)
+                                    profileMenuOpen = false
+                                    applySelection(index)
                                 }
                             )
                         }
@@ -189,20 +220,20 @@ fun RemoteDesktopTabContent() {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     OutlinedTextField(
-                        value = profil.name,
-                        onValueChange = { profil = profil.copy(name = it) },
+                        value = profile.name,
+                        onValueChange = { profile = profile.copy(name = it) },
                         label = { Text(stringResource(R.string.stream_name)) },
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
-                    IconButton(onClick = { speichern() }, enabled = profil.host.isNotBlank()) {
+                    IconButton(onClick = { saveProfile() }, enabled = profile.host.isNotBlank()) {
                         Icon(
                             Icons.Default.Save,
                             contentDescription = stringResource(R.string.stream_speichern),
                             tint = TextPrimary
                         )
                     }
-                    IconButton(onClick = { loeschen() }) {
+                    IconButton(onClick = { deleteProfile() }) {
                         Icon(
                             Icons.Default.Delete,
                             contentDescription = stringResource(R.string.stream_loeschen),
@@ -212,8 +243,8 @@ fun RemoteDesktopTabContent() {
                 }
 
                 OutlinedTextField(
-                    value = profil.host,
-                    onValueChange = { profil = profil.copy(host = it); hinweis = null },
+                    value = profile.host,
+                    onValueChange = { profile = profile.copy(host = it); notice = null },
                     label = { Text(stringResource(R.string.stream_host)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
@@ -223,31 +254,31 @@ fun RemoteDesktopTabContent() {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = portText,
-                        onValueChange = { neu ->
-                            portText = neu.filter { it.isDigit() }.take(5)
+                        onValueChange = { input ->
+                            portText = input.filter { it.isDigit() }.take(5)
                         },
                         label = { Text(stringResource(R.string.stream_port)) },
                         singleLine = true,
-                        isError = portText.isNotEmpty() && !portGueltig,
+                        isError = portText.isNotEmpty() && !portValid,
                         modifier = Modifier.weight(1f),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
                     )
-                    AuswahlFeld(
+                    SelectionField(
                         label = stringResource(R.string.stream_qualitaet),
-                        wert = qualitaetLabel(profil.hoehe, autoText),
-                        optionen = listOf(0 to qualitaetLabel(0, autoText), 720 to "720p", 1080 to "1080p"),
+                        value = qualityLabel(profile.height, autoText),
+                        options = listOf(0 to qualityLabel(0, autoText), 720 to "720p", 1080 to "1080p"),
                         modifier = Modifier.weight(1f)
-                    ) { hoehe -> profil = profil.copy(hoehe = hoehe) }
+                    ) { height -> profile = profile.copy(height = height) }
                 }
 
-                AuswahlFeld(
+                SelectionField(
                     label = stringResource(R.string.stream_codec),
-                    wert = codecLabel(profil.codec, autoText),
-                    optionen = listOf(0 to codecLabel(0, autoText), 1 to "H.264", 2 to "HEVC"),
+                    value = codecLabel(profile.codec, autoText),
+                    options = listOf(0 to codecLabel(0, autoText), 1 to "H.264", 2 to "HEVC"),
                     modifier = Modifier.fillMaxWidth()
-                ) { codec -> profil = profil.copy(codec = codec) }
+                ) { codec -> profile = profile.copy(codec = codec) }
 
-                if (profil.codec == 0) {
+                if (profile.codec == 0) {
                     Text(stringResource(R.string.stream_codec_auto_info), color = TextSecondary)
                 }
 
@@ -259,13 +290,13 @@ fun RemoteDesktopTabContent() {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(stringResource(R.string.stream_sparsam), color = TextPrimary)
                         Text(stringResource(R.string.stream_sparsam_info), color = TextSecondary)
-                        if (!profil.sparsam) {
+                        if (!profile.lowBandwidth) {
                             Text(stringResource(R.string.stream_sparsam_auto), color = TextSecondary)
                         }
                     }
                     Switch(
-                        checked = profil.sparsam,
-                        onCheckedChange = { profil = profil.copy(sparsam = it) }
+                        checked = profile.lowBandwidth,
+                        onCheckedChange = { profile = profile.copy(lowBandwidth = it) }
                     )
                 }
 
@@ -275,45 +306,49 @@ fun RemoteDesktopTabContent() {
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(stringResource(R.string.stream_erweitert), color = TextSecondary)
-                    IconButton(onClick = { erweitert = !erweitert }) {
+                    IconButton(onClick = { advancedExpanded = !advancedExpanded }) {
                         Icon(
-                            if (erweitert) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                            if (advancedExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                             contentDescription = stringResource(R.string.stream_erweitert),
                             tint = TextPrimary
                         )
                     }
                 }
-                if (erweitert) {
+                if (advancedExpanded) {
                     OutlinedTextField(
-                        value = profil.pcName,
-                        onValueChange = { profil = profil.copy(pcName = it) },
+                        value = profile.pcName,
+                        onValueChange = { profile = profile.copy(pcName = it) },
                         label = { Text(stringResource(R.string.stream_pc_name)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
-                        value = profil.mac,
-                        onValueChange = { profil = profil.copy(mac = it) },
+                        value = profile.mac,
+                        onValueChange = { profile = profile.copy(mac = it) },
                         label = { Text(stringResource(R.string.stream_mac)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
+                    OutlinedTextField(
+                        value = profile.tunnel,
+                        onValueChange = { profile = profile.copy(tunnel = it) },
+                        label = { Text(stringResource(R.string.stream_tunnel)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(stringResource(R.string.stream_tunnel_info), color = TextSecondary)
                 }
 
-                hinweis?.let { Text(it, color = TextSecondary) }
+                notice?.let { Text(it, color = TextSecondary) }
 
                 Button(
                     onClick = {
-                        val eintrag = aktuell()
-                        if (!eintrag.gueltig) {
-                            hinweis = resources.getString(R.string.stream_ungueltig)
-                            return@Button
+                        if (!streamHasWireguardPermission(context)) {
+                            wgLauncher.launch(wgPermission)
                         }
-                        profil = eintrag.copy(name = eintrag.name.ifBlank { eintrag.host })
-                        speichern()
-                        streamAktiv = true
+                        startStream()
                     },
-                    enabled = startBereit,
+                    enabled = startReady,
                     modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.buttonColors(containerColor = AccentViolet)
                 ) {
@@ -326,37 +361,37 @@ fun RemoteDesktopTabContent() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AuswahlFeld(
+private fun SelectionField(
     label: String,
-    wert: String,
-    optionen: List<Pair<Int, String>>,
+    value: String,
+    options: List<Pair<Int, String>>,
     modifier: Modifier = Modifier,
-    onWaehlen: (Int) -> Unit
+    onSelect: (Int) -> Unit
 ) {
-    var offen by remember { mutableStateOf(false) }
+    var open by remember { mutableStateOf(false) }
     ExposedDropdownMenuBox(
-        expanded = offen,
-        onExpandedChange = { offen = it },
+        expanded = open,
+        onExpandedChange = { open = it },
         modifier = modifier
     ) {
         OutlinedTextField(
-            value = wert,
+            value = value,
             onValueChange = {},
             readOnly = true,
             singleLine = true,
             label = { Text(label) },
-            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = offen) },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = open) },
             modifier = Modifier
                 .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
                 .fillMaxWidth()
         )
-        ExposedDropdownMenu(expanded = offen, onDismissRequest = { offen = false }) {
-            optionen.forEach { (id, text) ->
+        ExposedDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            options.forEach { (id, text) ->
                 DropdownMenuItem(
                     text = { Text(text) },
                     onClick = {
-                        offen = false
-                        onWaehlen(id)
+                        open = false
+                        onSelect(id)
                     }
                 )
             }
@@ -364,14 +399,14 @@ private fun AuswahlFeld(
     }
 }
 
-private fun qualitaetLabel(hoehe: Int, auto: String): String = when (hoehe) {
+private fun qualityLabel(height: Int, autoLabel: String): String = when (height) {
     720 -> "720p"
     1080 -> "1080p"
-    else -> auto
+    else -> autoLabel
 }
 
-private fun codecLabel(codec: Int, auto: String): String = when (codec) {
+private fun codecLabel(codec: Int, autoLabel: String): String = when (codec) {
     1 -> "H.264"
     2 -> "HEVC"
-    else -> auto
+    else -> autoLabel
 }

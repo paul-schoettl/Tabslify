@@ -264,6 +264,8 @@ object Config {
                 launcher.launch(permissions.toTypedArray())
             }
 
+            "wireguard" -> launcher.launch(arrayOf("com.wireguard.android.permission.CONTROL_TUNNELS"))
+
             else -> return false
         }
         return true

@@ -2388,6 +2388,15 @@
     <string name="stream_erweitert">Advanced</string>
     <string name="stream_ungueltig">Please check address and port.</string>
     <string name="stream_offline">PC not reachable</string>
+    <string name="stream_probe_timeout">No answer — the PC did not respond within 2.5 s.</string>
+    <string name="stream_probe_refused">Connection refused — the PC is there, but streamd is not accepting a connection.</string>
+    <string name="stream_probe_fehler">The connection could not be established.</string>
+    <string name="stream_vpn_an">VPN is active — check in WireGuard if the tunnel is not up.</string>
+    <string name="stream_vpn_heimnetz">The FRITZ!Box VPN does not work inside the home network. Turn the VPN off and it will work.</string>
+    <string name="stream_vpn_start">Starting VPN tunnel \"%1$s\"…</string>
+    <string name="stream_vpn_rechte">WireGuard permission is missing — without it the app cannot bring the tunnel up.</string>
+    <string name="stream_tunnel">VPN tunnel</string>
+    <string name="stream_tunnel_info">Name from the WireGuard app, e.g. Wifi. Only needed when the tunnel is not up by itself.</string>
     <string name="stream_aufwecken">Wake up</string>
     <string name="stream_verbinde">Connecting to %1$s…</string>
     <string name="stream_warte_bild">Waiting for the picture…</string>

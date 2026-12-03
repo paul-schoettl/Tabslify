@@ -17,7 +17,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 
 private const val STREAMD_TAG = "CLOUDSA"
-private const val PROTOKOLL_VERSION = 2
+private const val PROTOCOL_VERSION = 2
 private const val MSG_CONFIG = 1
 private const val MSG_FRAME = 2
 private const val MSG_INPUT = 3
@@ -36,55 +36,55 @@ private const val MSG_AUDIO_STATE = 16
 private const val MSG_BYE = 17
 private const val MSG_KEYFRAME = 18
 private const val FLAG_KEY = 1
-private const val EINGABE_ZEIGER = 0
-private const val EINGABE_TASTE = 1
-private const val EINGABE_RAD = 2
-private const val EINGABE_KNOPF = 3
+private const val INPUT_POINTER = 0
+private const val INPUT_KEY = 1
+private const val INPUT_WHEEL = 2
+private const val INPUT_BUTTON = 3
 
 data class StreamdConfig(
-    val breite: Int,
-    val hoehe: Int,
+    val width: Int,
+    val height: Int,
     val fps: Int,
     val bitrateKbit: Int,
     val codec: Int = 1
 )
 
-data class StreamdStatistik(
+data class StreamdStatistics(
     val fps: Double = 0.0,
     val kbit: Double = 0.0,
     val rttMs: Long = -1,
-    val breite: Int = 0,
-    val hoehe: Int = 0,
+    val width: Int = 0,
+    val height: Int = 0,
     val codec: Int = 1,
     val bytes: Long = 0
 )
 
-private data class Ausgang(val typ: Int, val daten: ByteArray)
+private data class Outgoing(val type: Int, val data: ByteArray)
 
 class StreamdClient(
     private val host: String,
     private val port: Int = 48500,
-    private val qualitaetHoehe: Int = 0,
-    private val codecWunsch: Int = 0,
-    private val fpsWunsch: Int = 0,
-    private val bitrateWunsch: Int = 0,
+    private val qualityHeight: Int = 0,
+    private val desiredCodec: Int = 0,
+    private val desiredFps: Int = 0,
+    private val desiredBitrate: Int = 0,
     private val authCode: () -> String? = { null }
 ) : Closeable {
 
     private var socket: Socket? = null
-    private val schreibSperre = Any()
-    @Volatile private var ausgang: DataOutputStream? = null
-    @Volatile private var laeuft = false
-    private var arbeiter: Thread? = null
-    private var schreiber: Thread? = null
+    private val writeLock = Any()
+    @Volatile private var output: DataOutputStream? = null
+    @Volatile private var running = false
+    private var worker: Thread? = null
+    private var writer: Thread? = null
     private var pinger: Thread? = null
-    private var statThread: Thread? = null
-    private val sendeschlange = LinkedBlockingQueue<Ausgang>()
-    private val bilder = AtomicLong()
-    private val bytesGelesen = AtomicLong()
-    @Volatile private var letzteAnsicht = -1
-    @Volatile private var letzterAudioZustand = -1
-    @Volatile private var letzteKeyframeAnfrage = 0L
+    private var statisticsThread: Thread? = null
+    private val sendQueue = LinkedBlockingQueue<Outgoing>()
+    private val frames = AtomicLong()
+    private val bytesRead = AtomicLong()
+    @Volatile private var lastView = -1
+    @Volatile private var lastAudioState = -1
+    @Volatile private var lastKeyframeRequest = 0L
 
     @Volatile private var rtt: Long = -1
 
@@ -93,52 +93,52 @@ class StreamdClient(
         private set
 
     @Volatile
-    var statistik: StreamdStatistik = StreamdStatistik()
+    var statistics: StreamdStatistics = StreamdStatistics()
         private set
 
-    fun starten(
+    fun start(
         surface: Surface,
         onConfig: (StreamdConfig) -> Unit,
-        onFehler: (String) -> Unit,
+        onError: (String) -> Unit,
         onCursor: (Float, Float, Boolean) -> Unit = { _, _, _ -> },
         onClipboard: (String) -> Unit = {},
         onAudio: (ByteArray) -> Unit = {},
-        onBild: () -> Unit = {}
+        onFrame: () -> Unit = {}
     ) {
-        val alt = arbeiter
-        if (alt?.isAlive == true) {
-            runCatching { alt.join(600) }
-            if (alt.isAlive) return
+        val previous = worker
+        if (previous?.isAlive == true) {
+            runCatching { previous.join(600) }
+            if (previous.isAlive) return
         }
-        laeuft = true
-        sendeschlange.clear()
-        bilder.set(0)
-        bytesGelesen.set(0)
+        running = true
+        sendQueue.clear()
+        frames.set(0)
+        bytesRead.set(0)
         rtt = -1
-        letzteAnsicht = -1
-        letzterAudioZustand = -1
-        letzteKeyframeAnfrage = 0L
-        schreiberStarten()
-        statistikStarten()
-        arbeiter = Thread({ arbeite(surface, onConfig, onFehler, onCursor, onClipboard, onAudio, onBild) }, "streamd-client").also {
+        lastView = -1
+        lastAudioState = -1
+        lastKeyframeRequest = 0L
+        startWriter()
+        startStatistics()
+        worker = Thread({ connect(surface, onConfig, onError, onCursor, onClipboard, onAudio, onFrame) }, "streamd-client").also {
             it.isDaemon = true
             it.start()
         }
     }
 
-    private fun freieHoehe(): Int {
-        val h = if (qualitaetHoehe > 0) qualitaetHoehe else 1080
+    private fun targetHeight(): Int {
+        val h = if (qualityHeight > 0) qualityHeight else 1080
         return if (h >= 1080) 1080 else 720
     }
 
-    private fun arbeite(
+    private fun connect(
         surface: Surface,
         onConfig: (StreamdConfig) -> Unit,
-        onFehler: (String) -> Unit,
+        onError: (String) -> Unit,
         onCursor: (Float, Float, Boolean) -> Unit,
         onClipboard: (String) -> Unit,
         onAudio: (ByteArray) -> Unit,
-        onBild: () -> Unit
+        onFrame: () -> Unit
     ) {
         var codec: MediaCodec? = null
         try {
@@ -147,48 +147,48 @@ class StreamdClient(
             s.connect(InetSocketAddress(host, port), 6000)
             s.soTimeout = 15000
             socket = s
-            val aus = DataOutputStream(s.getOutputStream())
-            ausgang = aus
-            val eingang = DataInputStream(s.getInputStream())
+            val out = DataOutputStream(s.getOutputStream())
+            output = out
+            val input = DataInputStream(s.getInputStream())
 
             authCode()?.let { code ->
-                schreibeKopf(aus, MSG_AUTH, 0, 0, code.toByteArray(Charsets.UTF_8))
+                writeHeader(out, MSG_AUTH, 0, 0, code.toByteArray(Charsets.UTF_8))
             }
-            val wunsch = ByteBuffer.allocate(16)
-                .putInt(freieHoehe())
-                .putInt(codecWunsch)
-                .putInt(if (fpsWunsch in 5..60) fpsWunsch else 0)
-                .putInt(if (bitrateWunsch in 600..12000) bitrateWunsch else 0)
+            val request = ByteBuffer.allocate(16)
+                .putInt(targetHeight())
+                .putInt(desiredCodec)
+                .putInt(if (desiredFps in 5..60) desiredFps else 0)
+                .putInt(if (desiredBitrate in 600..12000) desiredBitrate else 0)
                 .array()
-            schreibeKopf(aus, MSG_QUALITY, 0, 0, wunsch)
-            aus.flush()
+            writeHeader(out, MSG_QUALITY, 0, 0, request)
+            out.flush()
 
-            val kopf = ByteArray(16)
-            eingang.readFully(kopf)
-            pruefeKopf(kopf)
-            val typ = kopf[5].toInt() and 0xff
-            val laenge = leseLaenge(kopf)
-            val nutz = ByteArray(laenge)
-            eingang.readFully(nutz)
-            if (typ == MSG_ERROR) {
-                throw IOException(String(nutz, Charsets.UTF_8).ifBlank { "Verbindung abgelehnt" })
+            val header = ByteArray(16)
+            input.readFully(header)
+            checkHeader(header)
+            val type = header[5].toInt() and 0xff
+            val length = readLength(header)
+            val payload = ByteArray(length)
+            input.readFully(payload)
+            if (type == MSG_ERROR) {
+                throw IOException(String(payload, Charsets.UTF_8).ifBlank { "Verbindung abgelehnt" })
             }
-            if (typ != MSG_CONFIG || nutz.size < 16) throw IOException("Erwartet Config, bekam $typ")
+            if (type != MSG_CONFIG || payload.size < 16) throw IOException("Erwartet Config, bekam $type")
             val cfg = StreamdConfig(
-                breite = leseInt(nutz, 0),
-                hoehe = leseInt(nutz, 4),
-                fps = leseInt(nutz, 8),
-                bitrateKbit = leseInt(nutz, 12),
-                codec = if (nutz.size >= 20) leseInt(nutz, 16) else 1
+                width = readInt(payload, 0),
+                height = readInt(payload, 4),
+                fps = readInt(payload, 8),
+                bitrateKbit = readInt(payload, 12),
+                codec = if (payload.size >= 20) readInt(payload, 16) else 1
             )
             config = cfg
             onConfig(cfg)
-            Log.i(STREAMD_TAG, "[STREAM] verbunden: ${cfg.breite}x${cfg.hoehe} @ ${cfg.fps} fps, ${cfg.bitrateKbit} kbit/s, Codec ${cfg.codec}")
+            Log.i(STREAMD_TAG, "[STREAM] verbunden: ${cfg.width}x${cfg.height} @ ${cfg.fps} fps, ${cfg.bitrateKbit} kbit/s, Codec ${cfg.codec}")
 
             val format = MediaFormat.createVideoFormat(
                 if (cfg.codec == 2) MediaFormat.MIMETYPE_VIDEO_HEVC else MediaFormat.MIMETYPE_VIDEO_AVC,
-                cfg.breite,
-                cfg.hoehe
+                cfg.width,
+                cfg.height
             )
             format.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 1 shl 20)
             format.setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
@@ -215,49 +215,49 @@ class StreamdClient(
                 )
             }
 
-            pingerStarten()
+            startPinger()
             val info = MediaCodec.BufferInfo()
-            val daten = ByteArray(1 shl 20)
-            var gestartet = false
+            val data = ByteArray(1 shl 20)
+            var started = false
             val start = System.currentTimeMillis()
 
-            while (laeuft) {
-                eingang.readFully(kopf)
-                pruefeKopf(kopf)
-                val art = kopf[5].toInt() and 0xff
-                val flags = kopf[6].toInt() and 0xff
-                val len = leseLaenge(kopf)
-                val pts = leseInt(kopf, 12)
-                if (len > daten.size) throw IOException("Frame zu gross: $len")
-                eingang.readFully(daten, 0, len)
-                bytesGelesen.addAndGet(len.toLong())
-                when (art) {
+            while (running) {
+                input.readFully(header)
+                checkHeader(header)
+                val kind = header[5].toInt() and 0xff
+                val flags = header[6].toInt() and 0xff
+                val len = readLength(header)
+                val pts = readInt(header, 12)
+                if (len > data.size) throw IOException("Frame zu gross: $len")
+                input.readFully(data, 0, len)
+                bytesRead.addAndGet(len.toLong())
+                when (kind) {
                     MSG_CURSOR -> {
                         if (len >= 5) {
-                            val sichtbar = daten[0].toInt() != 0
-                            val x = ((daten[1].toInt() and 0xff) shl 8) or (daten[2].toInt() and 0xff)
-                            val y = ((daten[3].toInt() and 0xff) shl 8) or (daten[4].toInt() and 0xff)
-                            onCursor(x / 65535f, y / 65535f, sichtbar)
+                            val visible = data[0].toInt() != 0
+                            val x = ((data[1].toInt() and 0xff) shl 8) or (data[2].toInt() and 0xff)
+                            val y = ((data[3].toInt() and 0xff) shl 8) or (data[4].toInt() and 0xff)
+                            onCursor(x / 65535f, y / 65535f, visible)
                         }
                         continue
                     }
                     MSG_CLIPBOARD -> {
-                        if (len > 0) onClipboard(String(daten, 0, len, Charsets.UTF_8))
+                        if (len > 0) onClipboard(String(data, 0, len, Charsets.UTF_8))
                         continue
                     }
                     MSG_AUDIO -> {
-                        if (len > 0) onAudio(daten.copyOf(len))
+                        if (len > 0) onAudio(data.copyOf(len))
                         continue
                     }
                     MSG_PONG -> {
                         if (len >= 8) {
-                            val ts = ByteBuffer.wrap(daten, 0, 8).long
+                            val ts = ByteBuffer.wrap(data, 0, 8).long
                             rtt = SystemClock.elapsedRealtime() - ts
                         }
                         continue
                     }
                     MSG_ERROR -> {
-                        if (len > 0) throw IOException(String(daten, 0, len, Charsets.UTF_8))
+                        if (len > 0) throw IOException(String(data, 0, len, Charsets.UTF_8))
                         continue
                     }
                     MSG_FRAME -> Unit
@@ -265,58 +265,58 @@ class StreamdClient(
                 }
 
                 val key = flags and FLAG_KEY != 0
-                if (!gestartet) {
+                if (!started) {
                     if (!key) continue
-                    gestartet = true
+                    started = true
                 }
 
-                var eingabeIndex = -1
-                var versuche = 0
-                while (eingabeIndex < 0 && versuche < 20 && laeuft) {
-                    eingabeIndex = decoder.dequeueInputBuffer(10_000)
-                    versuche++
+                var inputIndex = -1
+                var attempts = 0
+                while (inputIndex < 0 && attempts < 20 && running) {
+                    inputIndex = decoder.dequeueInputBuffer(10_000)
+                    attempts++
                 }
-                if (eingabeIndex >= 0) {
-                    val pufferRef = decoder.getInputBuffer(eingabeIndex)
-                    if (pufferRef != null && len <= pufferRef.capacity()) {
-                        pufferRef.clear()
-                        pufferRef.put(daten, 0, len)
+                if (inputIndex >= 0) {
+                    val inputBuffer = decoder.getInputBuffer(inputIndex)
+                    if (inputBuffer != null && len <= inputBuffer.capacity()) {
+                        inputBuffer.clear()
+                        inputBuffer.put(data, 0, len)
                         val codecFlags = if (key) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0
-                        decoder.queueInputBuffer(eingabeIndex, 0, len, pts.toLong() * 1000L, codecFlags)
+                        decoder.queueInputBuffer(inputIndex, 0, len, pts.toLong() * 1000L, codecFlags)
                     } else {
-                        decoder.queueInputBuffer(eingabeIndex, 0, 0, 0, 0)
-                        keyframeAnfordern()
+                        decoder.queueInputBuffer(inputIndex, 0, 0, 0, 0)
+                        requestKeyframe()
                         Log.w(STREAMD_TAG, "[STREAM] Frame passt nicht in den Decoder-Puffer: $len")
                     }
                 } else {
-                    keyframeAnfordern()
+                    requestKeyframe()
                     Log.w(STREAMD_TAG, "[STREAM] Kein Decoder-Puffer frei, Keyframe angefordert")
                 }
 
                 while (true) {
-                    val ausgabeIndex = decoder.dequeueOutputBuffer(info, 0)
-                    if (ausgabeIndex >= 0) {
-                        decoder.releaseOutputBuffer(ausgabeIndex, true)
-                        bilder.incrementAndGet()
-                        onBild()
-                    } else if (ausgabeIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                    val outputIndex = decoder.dequeueOutputBuffer(info, 0)
+                    if (outputIndex >= 0) {
+                        decoder.releaseOutputBuffer(outputIndex, true)
+                        frames.incrementAndGet()
+                        onFrame()
+                    } else if (outputIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                         Log.i(STREAMD_TAG, "[STREAM] Decoder-Format: ${decoder.outputFormat}")
                     } else {
                         break
                     }
                 }
-                val sekunden = (System.currentTimeMillis() - start) / 1000.0
-                if (sekunden > 0.5 && bilder.get() % 300L == 0L) {
-                    Log.i(STREAMD_TAG, "[STREAM] ${bilder.get()} Bilder")
+                val seconds = (System.currentTimeMillis() - start) / 1000.0
+                if (seconds > 0.5 && frames.get() % 300L == 0L) {
+                    Log.i(STREAMD_TAG, "[STREAM] ${frames.get()} Bilder")
                 }
             }
         } catch (e: Exception) {
-            if (laeuft) {
+            if (running) {
                 Log.w(STREAMD_TAG, "[STREAM] Fehler: ${e.message}")
-                onFehler(e.message ?: "Verbindungsfehler")
+                onError(e.message ?: "Verbindungsfehler")
             }
         } finally {
-            laeuft = false
+            running = false
             try {
                 codec?.stop()
                 codec?.release()
@@ -327,46 +327,46 @@ class StreamdClient(
             } catch (_: Exception) {
             }
             socket = null
-            ausgang = null
+            output = null
         }
     }
 
-    private fun schreibeKopf(aus: DataOutputStream, typ: Int, flags: Int, pts: Int, nutz: ByteArray) {
-        val kopf = ByteArray(16)
-        kopf[0] = 'T'.code.toByte()
-        kopf[1] = 'S'.code.toByte()
-        kopf[2] = 'S'.code.toByte()
-        kopf[3] = 'T'.code.toByte()
-        kopf[4] = PROTOKOLL_VERSION.toByte()
-        kopf[5] = typ.toByte()
-        kopf[6] = flags.toByte()
-        kopf[7] = 0
-        kopf[8] = (nutz.size shr 24).toByte()
-        kopf[9] = (nutz.size shr 16).toByte()
-        kopf[10] = (nutz.size shr 8).toByte()
-        kopf[11] = nutz.size.toByte()
-        kopf[12] = (pts shr 24).toByte()
-        kopf[13] = (pts shr 16).toByte()
-        kopf[14] = (pts shr 8).toByte()
-        kopf[15] = pts.toByte()
-        aus.write(kopf)
-        aus.write(nutz)
+    private fun writeHeader(out: DataOutputStream, type: Int, flags: Int, pts: Int, payload: ByteArray) {
+        val header = ByteArray(16)
+        header[0] = 'T'.code.toByte()
+        header[1] = 'S'.code.toByte()
+        header[2] = 'S'.code.toByte()
+        header[3] = 'T'.code.toByte()
+        header[4] = PROTOCOL_VERSION.toByte()
+        header[5] = type.toByte()
+        header[6] = flags.toByte()
+        header[7] = 0
+        header[8] = (payload.size shr 24).toByte()
+        header[9] = (payload.size shr 16).toByte()
+        header[10] = (payload.size shr 8).toByte()
+        header[11] = payload.size.toByte()
+        header[12] = (pts shr 24).toByte()
+        header[13] = (pts shr 16).toByte()
+        header[14] = (pts shr 8).toByte()
+        header[15] = pts.toByte()
+        out.write(header)
+        out.write(payload)
     }
 
-    private fun schreiberStarten() {
-        if (schreiber?.isAlive == true) return
-        schreiber = Thread({
-            while (laeuft) {
-                val eintrag = try {
-                    sendeschlange.poll(300, TimeUnit.MILLISECONDS)
+    private fun startWriter() {
+        if (writer?.isAlive == true) return
+        writer = Thread({
+            while (running) {
+                val entry = try {
+                    sendQueue.poll(300, TimeUnit.MILLISECONDS)
                 } catch (_: InterruptedException) {
                     break
                 } ?: continue
-                val aus = ausgang ?: continue
+                val out = output ?: continue
                 try {
-                    synchronized(schreibSperre) {
-                        schreibeKopf(aus, eintrag.typ, 0, 0, eintrag.daten)
-                        aus.flush()
+                    synchronized(writeLock) {
+                        writeHeader(out, entry.type, 0, 0, entry.data)
+                        out.flush()
                     }
                 } catch (e: IOException) {
                     Log.w(STREAMD_TAG, "[STREAM] Senden fehlgeschlagen: ${e.message}")
@@ -378,12 +378,12 @@ class StreamdClient(
         }
     }
 
-    private fun pingerStarten() {
+    private fun startPinger() {
         if (pinger?.isAlive == true) return
         pinger = Thread({
-            while (laeuft) {
+            while (running) {
                 val ts = SystemClock.elapsedRealtime()
-                senden(MSG_PING, ByteBuffer.allocate(8).putLong(ts).array())
+                send(MSG_PING, ByteBuffer.allocate(8).putLong(ts).array())
                 try {
                     Thread.sleep(1000)
                 } catch (_: InterruptedException) {
@@ -396,33 +396,33 @@ class StreamdClient(
         }
     }
 
-    private fun statistikStarten() {
-        if (statThread?.isAlive == true) return
-        statThread = Thread({
-            var letzteBilder = 0L
-            var letzteBytes = 0L
-            var letzteZeit = SystemClock.elapsedRealtime()
-            while (laeuft) {
+    private fun startStatistics() {
+        if (statisticsThread?.isAlive == true) return
+        statisticsThread = Thread({
+            var lastFrames = 0L
+            var lastBytes = 0L
+            var lastTime = SystemClock.elapsedRealtime()
+            while (running) {
                 try {
                     Thread.sleep(1000)
                 } catch (_: InterruptedException) {
                     break
                 }
-                val jetzt = SystemClock.elapsedRealtime()
-                val dt = (jetzt - letzteZeit) / 1000.0
+                val now = SystemClock.elapsedRealtime()
+                val dt = (now - lastTime) / 1000.0
                 val cfg = config
-                statistik = StreamdStatistik(
-                    fps = if (dt > 0) (bilder.get() - letzteBilder) / dt else 0.0,
-                    kbit = if (dt > 0) (bytesGelesen.get() - letzteBytes) * 8.0 / 1000.0 / dt else 0.0,
+                statistics = StreamdStatistics(
+                    fps = if (dt > 0) (frames.get() - lastFrames) / dt else 0.0,
+                    kbit = if (dt > 0) (bytesRead.get() - lastBytes) * 8.0 / 1000.0 / dt else 0.0,
                     rttMs = rtt,
-                    breite = cfg?.breite ?: 0,
-                    hoehe = cfg?.hoehe ?: 0,
+                    width = cfg?.width ?: 0,
+                    height = cfg?.height ?: 0,
                     codec = cfg?.codec ?: 1,
-                    bytes = bytesGelesen.get()
+                    bytes = bytesRead.get()
                 )
-                letzteBilder = bilder.get()
-                letzteBytes = bytesGelesen.get()
-                letzteZeit = jetzt
+                lastFrames = frames.get()
+                lastBytes = bytesRead.get()
+                lastTime = now
             }
         }, "streamd-stats").also {
             it.isDaemon = true
@@ -430,101 +430,101 @@ class StreamdClient(
         }
     }
 
-    private fun senden(typ: Int, nutz: ByteArray) {
-        if (!laeuft) return
-        if (sendeschlange.size > 96) sendeschlange.clear()
-        sendeschlange.offer(Ausgang(typ, nutz))
+    private fun send(type: Int, payload: ByteArray) {
+        if (!running) return
+        if (sendQueue.size > 96) sendQueue.clear()
+        sendQueue.offer(Outgoing(type, payload))
     }
 
-    private fun eingabe(nutz: ByteArray) = senden(MSG_INPUT, nutz)
+    private fun sendInput(payload: ByteArray) = send(MSG_INPUT, payload)
 
-    fun zeiger(x: Float, y: Float) {
+    fun pointer(x: Float, y: Float) {
         val px = (x.coerceIn(0f, 1f) * 65535f).toInt()
         val py = (y.coerceIn(0f, 1f) * 65535f).toInt()
-        eingabe(byteArrayOf(EINGABE_ZEIGER.toByte(), (px shr 8).toByte(), px.toByte(), (py shr 8).toByte(), py.toByte()))
+        sendInput(byteArrayOf(INPUT_POINTER.toByte(), (px shr 8).toByte(), px.toByte(), (py shr 8).toByte(), py.toByte()))
     }
 
-    fun knopf(knopf: Int, gedrueckt: Boolean) {
-        eingabe(byteArrayOf(EINGABE_KNOPF.toByte(), knopf.toByte(), (if (gedrueckt) 1 else 0).toByte()))
+    fun button(index: Int, pressed: Boolean) {
+        sendInput(byteArrayOf(INPUT_BUTTON.toByte(), index.toByte(), (if (pressed) 1 else 0).toByte()))
     }
 
-    fun rad(delta: Int) {
+    fun wheel(delta: Int) {
         val d = delta.coerceIn(-32768, 32767)
-        eingabe(byteArrayOf(EINGABE_RAD.toByte(), (d shr 8).toByte(), d.toByte()))
+        sendInput(byteArrayOf(INPUT_WHEEL.toByte(), (d shr 8).toByte(), d.toByte()))
     }
 
-    fun taste(androidKeyCode: Int, gedrueckt: Boolean) {
-        val nutz = ByteArray(6)
-        nutz[0] = EINGABE_TASTE.toByte()
-        nutz[1] = (androidKeyCode shr 24).toByte()
-        nutz[2] = (androidKeyCode shr 16).toByte()
-        nutz[3] = (androidKeyCode shr 8).toByte()
-        nutz[4] = androidKeyCode.toByte()
-        nutz[5] = (if (gedrueckt) 1 else 0).toByte()
-        eingabe(nutz)
+    fun key(keyCode: Int, pressed: Boolean) {
+        val payload = ByteArray(6)
+        payload[0] = INPUT_KEY.toByte()
+        payload[1] = (keyCode shr 24).toByte()
+        payload[2] = (keyCode shr 16).toByte()
+        payload[3] = (keyCode shr 8).toByte()
+        payload[4] = keyCode.toByte()
+        payload[5] = (if (pressed) 1 else 0).toByte()
+        sendInput(payload)
     }
 
     fun text(text: String) {
         if (text.isEmpty()) return
-        senden(MSG_TEXT, text.toByteArray(Charsets.UTF_8))
+        send(MSG_TEXT, text.toByteArray(Charsets.UTF_8))
     }
 
-    fun clipboardSet(text: String) {
+    fun setClipboard(text: String) {
         if (text.isEmpty()) return
-        senden(MSG_CLIPBOARD_SET, text.toByteArray(Charsets.UTF_8))
+        send(MSG_CLIPBOARD_SET, text.toByteArray(Charsets.UTF_8))
     }
 
-    fun ansicht(zoomProzent: Int) {
-        val stufe = zoomProzent.coerceIn(100, 800)
-        if (stufe == letzteAnsicht) return
-        letzteAnsicht = stufe
-        senden(MSG_VIEW, ByteBuffer.allocate(2).putShort(stufe.toShort()).array())
+    fun setView(zoomPercent: Int) {
+        val level = zoomPercent.coerceIn(100, 800)
+        if (level == lastView) return
+        lastView = level
+        send(MSG_VIEW, ByteBuffer.allocate(2).putShort(level.toShort()).array())
     }
 
-    fun audioAktiv(an: Boolean) {
-        val wert = if (an) 1 else 0
-        if (wert == letzterAudioZustand) return
-        letzterAudioZustand = wert
-        senden(MSG_AUDIO_STATE, byteArrayOf(wert.toByte()))
+    fun setAudioEnabled(enabled: Boolean) {
+        val value = if (enabled) 1 else 0
+        if (value == lastAudioState) return
+        lastAudioState = value
+        send(MSG_AUDIO_STATE, byteArrayOf(value.toByte()))
     }
 
-    fun keyframeAnfordern() {
-        val jetzt = SystemClock.elapsedRealtime()
-        if (jetzt - letzteKeyframeAnfrage < 1000L) return
-        letzteKeyframeAnfrage = jetzt
-        senden(MSG_KEYFRAME, ByteArray(0))
+    fun requestKeyframe() {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastKeyframeRequest < 1000L) return
+        lastKeyframeRequest = now
+        send(MSG_KEYFRAME, ByteArray(0))
     }
 
-    private fun pruefeKopf(kopf: ByteArray) {
-        if (kopf[0] != 'T'.code.toByte() || kopf[1] != 'S'.code.toByte() ||
-            kopf[2] != 'S'.code.toByte() || kopf[3] != 'T'.code.toByte()
+    private fun checkHeader(header: ByteArray) {
+        if (header[0] != 'T'.code.toByte() || header[1] != 'S'.code.toByte() ||
+            header[2] != 'S'.code.toByte() || header[3] != 'T'.code.toByte()
         ) {
             throw IOException("Ungueltiger Stream-Kopf")
         }
-        if (kopf[4].toInt() != PROTOKOLL_VERSION) throw IOException("Unbekannte Protokollversion ${kopf[4]}")
+        if (header[4].toInt() != PROTOCOL_VERSION) throw IOException("Unbekannte Protokollversion ${header[4]}")
     }
 
-    private fun leseLaenge(kopf: ByteArray): Int =
-        ((kopf[8].toInt() and 0xff) shl 24) or
-            ((kopf[9].toInt() and 0xff) shl 16) or
-            ((kopf[10].toInt() and 0xff) shl 8) or
-            (kopf[11].toInt() and 0xff)
+    private fun readLength(header: ByteArray): Int =
+        ((header[8].toInt() and 0xff) shl 24) or
+            ((header[9].toInt() and 0xff) shl 16) or
+            ((header[10].toInt() and 0xff) shl 8) or
+            (header[11].toInt() and 0xff)
 
-    private fun leseInt(daten: ByteArray, ab: Int): Int =
-        ((daten[ab].toInt() and 0xff) shl 24) or
-            ((daten[ab + 1].toInt() and 0xff) shl 16) or
-            ((daten[ab + 2].toInt() and 0xff) shl 8) or
-            (daten[ab + 3].toInt() and 0xff)
+    private fun readInt(data: ByteArray, offset: Int): Int =
+        ((data[offset].toInt() and 0xff) shl 24) or
+            ((data[offset + 1].toInt() and 0xff) shl 16) or
+            ((data[offset + 2].toInt() and 0xff) shl 8) or
+            (data[offset + 3].toInt() and 0xff)
 
     override fun close() {
-        laeuft = false
-        sendeschlange.clear()
-        val aus = ausgang
-        if (aus != null) {
+        running = false
+        sendQueue.clear()
+        val out = output
+        if (out != null) {
             try {
-                synchronized(schreibSperre) {
-                    schreibeKopf(aus, MSG_BYE, 0, 0, ByteArray(0))
-                    aus.flush()
+                synchronized(writeLock) {
+                    writeHeader(out, MSG_BYE, 0, 0, ByteArray(0))
+                    out.flush()
                 }
             } catch (_: Exception) {
             }

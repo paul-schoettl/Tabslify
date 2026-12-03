@@ -196,7 +196,7 @@ import com.tabslify.privatetabslifyapp.getLocalFileWithPath
 import com.tabslify.privatetabslifyapp.getMimeType
 import com.tabslify.privatetabslifyapp.isImageFile
 import com.tabslify.privatetabslifyapp.isOnline
-import com.tabslify.remote.DevRemoteDesktopTabContent
+import com.tabslify.tabs.RemoteDesktopTabContent
 import com.tabslify.tabs.ApkmInstallerTabContent
 import com.tabslify.tabs.BrowserTabContent
 import com.tabslify.tabs.CalendarTabContent
@@ -329,7 +329,7 @@ enum class MenuItem(
     REMOTEDESKTOP(
         R.string.remote_desktop,
         "🖥️",
-        { DevRemoteDesktopTabContent() }
+        { RemoteDesktopTabContent() }
     ),
     HEISE_NEWS(
         R.string.heise_news,

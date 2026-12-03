@@ -13,33 +13,33 @@ import java.util.concurrent.TimeUnit
 class StreamdAudio {
 
     @Volatile
-    private var laeuft = false
-    private var arbeiter: Thread? = null
-    private val schlange = LinkedBlockingQueue<ByteArray>(96)
+    private var running = false
+    private var worker: Thread? = null
+    private val queue = LinkedBlockingQueue<ByteArray>(96)
 
-    fun starten() {
-        if (laeuft) return
-        laeuft = true
-        val alt = arbeiter
-        if (alt?.isAlive == true) return
-        arbeiter = Thread({ spielen() }, "streamd-audio").also {
+    fun start() {
+        if (running) return
+        running = true
+        val previous = worker
+        if (previous?.isAlive == true) return
+        worker = Thread({ play() }, "streamd-audio").also {
             it.isDaemon = true
             it.start()
         }
     }
 
-    fun stoppen() {
-        laeuft = false
-        schlange.clear()
+    fun stop() {
+        running = false
+        queue.clear()
     }
 
-    fun schreibe(daten: ByteArray) {
-        if (!laeuft || daten.isEmpty()) return
-        if (schlange.size > 64) schlange.clear()
-        schlange.offer(daten)
+    fun write(data: ByteArray) {
+        if (!running || data.isEmpty()) return
+        if (queue.size > 64) queue.clear()
+        queue.offer(data)
     }
 
-    private fun spielen() {
+    private fun play() {
         var codec: MediaCodec? = null
         var track: AudioTrack? = null
         try {
@@ -59,13 +59,13 @@ class StreamdAudio {
             decoder.configure(format, null, null, 0)
             decoder.start()
 
-            val minPuffer = AudioTrack.getMinBufferSize(
+            val minBuffer = AudioTrack.getMinBufferSize(
                 48_000,
                 AudioFormat.CHANNEL_OUT_STEREO,
                 AudioFormat.ENCODING_PCM_16BIT
             )
-            if (minPuffer <= 0) throw IllegalStateException("AudioTrack-Puffer $minPuffer")
-            val ausgabe = AudioTrack.Builder()
+            if (minBuffer <= 0) throw IllegalStateException("AudioTrack-Puffer $minBuffer")
+            val output = AudioTrack.Builder()
                 .setAudioAttributes(
                     AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -79,54 +79,54 @@ class StreamdAudio {
                         .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
                         .build()
                 )
-                .setBufferSizeInBytes(minPuffer * 2)
+                .setBufferSizeInBytes(minBuffer * 2)
                 .setTransferMode(AudioTrack.MODE_STREAM)
                 .build()
-            track = ausgabe
-            ausgabe.play()
+            track = output
+            output.play()
             Log.i("CLOUDSA", "[AUDIO] Opus-Ausgabe aktiv")
 
             val info = MediaCodec.BufferInfo()
-            while (laeuft) {
-                val daten = try {
-                    schlange.poll(200, TimeUnit.MILLISECONDS)
+            while (running) {
+                val data = try {
+                    queue.poll(200, TimeUnit.MILLISECONDS)
                 } catch (_: InterruptedException) {
                     break
                 } ?: continue
                 var index = -1
-                var versuche = 0
-                while (index < 0 && versuche < 10 && laeuft) {
+                var attempts = 0
+                while (index < 0 && attempts < 10 && running) {
                     index = decoder.dequeueInputBuffer(10_000)
-                    versuche++
+                    attempts++
                 }
                 if (index >= 0) {
-                    val puffer = decoder.getInputBuffer(index)
-                    if (puffer != null && daten.size <= puffer.capacity()) {
-                        puffer.clear()
-                        puffer.put(daten)
-                        decoder.queueInputBuffer(index, 0, daten.size, 0, 0)
+                    val buffer = decoder.getInputBuffer(index)
+                    if (buffer != null && data.size <= buffer.capacity()) {
+                        buffer.clear()
+                        buffer.put(data)
+                        decoder.queueInputBuffer(index, 0, data.size, 0, 0)
                     } else {
                         decoder.queueInputBuffer(index, 0, 0, 0, 0)
                     }
                 }
-                var ausgabeIndex = decoder.dequeueOutputBuffer(info, 0)
-                while (ausgabeIndex >= 0) {
-                    val puffer = decoder.getOutputBuffer(ausgabeIndex)
-                    if (puffer != null && info.size > 0 && laeuft) {
-                        puffer.position(info.offset)
-                        puffer.limit(info.offset + info.size)
+                var outputIndex = decoder.dequeueOutputBuffer(info, 0)
+                while (outputIndex >= 0) {
+                    val buffer = decoder.getOutputBuffer(outputIndex)
+                    if (buffer != null && info.size > 0 && running) {
+                        buffer.position(info.offset)
+                        buffer.limit(info.offset + info.size)
                         val pcm = ByteArray(info.size)
-                        puffer.get(pcm)
-                        ausgabe.write(pcm, 0, pcm.size)
+                        buffer.get(pcm)
+                        output.write(pcm, 0, pcm.size)
                     }
-                    decoder.releaseOutputBuffer(ausgabeIndex, false)
-                    ausgabeIndex = decoder.dequeueOutputBuffer(info, 0)
+                    decoder.releaseOutputBuffer(outputIndex, false)
+                    outputIndex = decoder.dequeueOutputBuffer(info, 0)
                 }
             }
         } catch (e: Exception) {
             Log.w("CLOUDSA", "[AUDIO] ${e.message}")
         } finally {
-            laeuft = false
+            running = false
             try {
                 track?.stop()
                 track?.release()

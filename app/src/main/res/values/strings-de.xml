@@ -3090,6 +3090,15 @@
     <string name="stream_erweitert">Erweitert</string>
     <string name="stream_ungueltig">Bitte Adresse und Port prüfen.</string>
     <string name="stream_offline">PC nicht erreichbar</string>
+    <string name="stream_probe_timeout">Keine Antwort — der PC hat nicht innerhalb von 2,5 s reagiert.</string>
+    <string name="stream_probe_refused">Verbindung abgelehnt — der PC ist da, aber streamd nimmt keine Verbindung an.</string>
+    <string name="stream_probe_fehler">Die Verbindung konnte nicht aufgebaut werden.</string>
+    <string name="stream_vpn_an">VPN ist aktiv — falls der Tunnel nicht steht, in WireGuard prüfen.</string>
+    <string name="stream_vpn_heimnetz">Im Heimnetz funktioniert das FRITZ!Box-VPN nicht. Schalte das VPN aus, dann klappt es.</string>
+    <string name="stream_vpn_start">Starte VPN-Tunnel „%1$s“…</string>
+    <string name="stream_vpn_rechte">Berechtigung für WireGuard fehlt — sonst kann die App den Tunnel nicht starten.</string>
+    <string name="stream_tunnel">VPN-Tunnel</string>
+    <string name="stream_tunnel_info">Name aus der WireGuard-App, z. B. Wifi. Nur nötig, wenn der Tunnel nicht von selbst steht.</string>
     <string name="stream_aufwecken">Aufwecken</string>
     <string name="stream_verbinde">Verbinde mit %1$s…</string>
     <string name="stream_warte_bild">Warte auf Bild…</string>

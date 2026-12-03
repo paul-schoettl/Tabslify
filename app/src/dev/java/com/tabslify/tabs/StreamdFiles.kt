@@ -61,71 +61,71 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 
-private const val DATEI_PORT = 48502
+private const val FILE_PORT = 48502
 
-private data class DateiEintrag(val name: String, val dir: Boolean, val groesse: Long)
+private data class FileEntry(val name: String, val dir: Boolean, val size: Long)
 
-private fun dateiVerbindung(host: String, pfad: String, code: String?): HttpURLConnection {
-    val verbindung = URL("http://$host:$DATEI_PORT$pfad").openConnection() as HttpURLConnection
-    verbindung.connectTimeout = 4000
-    verbindung.readTimeout = 15000
-    if (!code.isNullOrBlank()) verbindung.setRequestProperty("X-Tabslify-Totp", code)
-    return verbindung
+private fun fileConnection(host: String, path: String, code: String?): HttpURLConnection {
+    val connection = URL("http://$host:$FILE_PORT$path").openConnection() as HttpURLConnection
+    connection.connectTimeout = 4000
+    connection.readTimeout = 15000
+    if (!code.isNullOrBlank()) connection.setRequestProperty("X-Tabslify-Totp", code)
+    return connection
 }
 
-private fun dateiListe(host: String, pfad: String, code: String?): List<DateiEintrag> {
-    val codiert = URLEncoder.encode(pfad, "UTF-8")
-    val verbindung = dateiVerbindung(host, "/list?path=$codiert", code)
+private fun fileList(host: String, path: String, code: String?): List<FileEntry> {
+    val encoded = URLEncoder.encode(path, "UTF-8")
+    val connection = fileConnection(host, "/list?path=$encoded", code)
     try {
-        if (verbindung.responseCode != 200) error("HTTP ${verbindung.responseCode}")
-        val text = verbindung.inputStream.bufferedReader().readText()
+        if (connection.responseCode != 200) error("HTTP ${connection.responseCode}")
+        val text = connection.inputStream.bufferedReader().readText()
         val json = JSONObject(text)
-        val liste = json.getJSONArray("eintraege")
-        val eintraege = ArrayList<DateiEintrag>(liste.length())
-        for (i in 0 until liste.length()) {
-            val eintrag = liste.getJSONObject(i)
-            eintraege.add(
-                DateiEintrag(
-                    name = eintrag.getString("name"),
-                    dir = eintrag.getBoolean("dir"),
-                    groesse = eintrag.optLong("groesse", 0)
+        val list = json.getJSONArray("eintraege")
+        val entries = ArrayList<FileEntry>(list.length())
+        for (i in 0 until list.length()) {
+            val entry = list.getJSONObject(i)
+            entries.add(
+                FileEntry(
+                    name = entry.getString("name"),
+                    dir = entry.getBoolean("dir"),
+                    size = entry.optLong("groesse", 0)
                 )
             )
         }
-        return eintraege
+        return entries
     } finally {
-        verbindung.disconnect()
+        connection.disconnect()
     }
 }
 
-private fun dateiHerunterladen(
+private fun downloadFile(
     context: Context,
     host: String,
-    pfad: String,
+    path: String,
     name: String,
     code: String?
 ): Boolean {
-    val codiert = URLEncoder.encode(pfad, "UTF-8")
-    val verbindung = dateiVerbindung(host, "/download?path=$codiert", code)
+    val encoded = URLEncoder.encode(path, "UTF-8")
+    val connection = fileConnection(host, "/download?path=$encoded", code)
     return try {
-        if (verbindung.responseCode != 200) return false
-        val werte = ContentValues().apply {
+        if (connection.responseCode != 200) return false
+        val values = ContentValues().apply {
             put(MediaStore.Downloads.DISPLAY_NAME, name)
             put(MediaStore.Downloads.MIME_TYPE, "application/octet-stream")
             put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
         }
-        val ziel = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, werte)
+        val target = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
             ?: return false
-        context.contentResolver.openOutputStream(ziel)?.use { ausgabe ->
-            verbindung.inputStream.use { eingang -> eingang.copyTo(ausgabe) }
+        context.contentResolver.openOutputStream(target)?.use { output ->
+            connection.inputStream.use { input -> input.copyTo(output) }
         } ?: return false
         true
     } finally {
-        verbindung.disconnect()
+        connection.disconnect()
     }
 }
 
-private fun dateiName(context: Context, uri: Uri): String? {
+private fun fileName(context: Context, uri: Uri): String? {
     context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
         ?.use { cursor ->
             if (cursor.moveToFirst()) {
@@ -136,85 +136,85 @@ private fun dateiName(context: Context, uri: Uri): String? {
     return uri.lastPathSegment?.substringAfterLast('/')
 }
 
-private fun dateiHochladen(
+private fun uploadFile(
     context: Context,
     host: String,
-    zielPfad: String,
+    destinationPath: String,
     name: String,
     uri: Uri,
     code: String?
 ): Boolean {
-    val codiert = URLEncoder.encode(zielPfad, "UTF-8")
-    val verbindung = dateiVerbindung(host, "/upload?path=$codiert", code)
+    val encoded = URLEncoder.encode(destinationPath, "UTF-8")
+    val connection = fileConnection(host, "/upload?path=$encoded", code)
     return try {
-        verbindung.requestMethod = "POST"
-        verbindung.doOutput = true
-        val laenge = context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: -1L
-        if (laenge >= 0) {
-            verbindung.setFixedLengthStreamingMode(laenge)
+        connection.requestMethod = "POST"
+        connection.doOutput = true
+        val length = context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: -1L
+        if (length >= 0) {
+            connection.setFixedLengthStreamingMode(length)
         } else {
-            val daten = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            val data = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
                 ?: return false
-            verbindung.setFixedLengthStreamingMode(daten.size)
-            verbindung.outputStream.use { it.write(daten) }
-            return verbindung.responseCode == 200
+            connection.setFixedLengthStreamingMode(data.size)
+            connection.outputStream.use { it.write(data) }
+            return connection.responseCode == 200
         }
-        context.contentResolver.openInputStream(uri)?.use { eingang ->
-            verbindung.outputStream.use { ausgabe -> eingang.copyTo(ausgabe) }
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            connection.outputStream.use { output -> input.copyTo(output) }
         } ?: return false
-        verbindung.responseCode == 200
+        connection.responseCode == 200
     } finally {
-        verbindung.disconnect()
+        connection.disconnect()
     }
 }
 
 @Composable
-fun StreamdDateien(host: String, authCode: () -> String?, onSchliessen: () -> Unit) {
+fun StreamdFiles(host: String, authCode: () -> String?, onClose: () -> Unit) {
     val context = LocalContext.current
     val resources = LocalResources.current
-    val bereich = rememberCoroutineScope()
-    var pfad by remember { mutableStateOf("") }
-    var eintraege by remember { mutableStateOf<List<DateiEintrag>>(emptyList()) }
-    var fehler by remember { mutableStateOf<String?>(null) }
-    var laedt by remember { mutableStateOf(true) }
-    var hinweis by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    var path by remember { mutableStateOf("") }
+    var entries by remember { mutableStateOf<List<FileEntry>>(emptyList()) }
+    var errorText by remember { mutableStateOf<String?>(null) }
+    var loading by remember { mutableStateOf(true) }
+    var notice by remember { mutableStateOf<String?>(null) }
 
-    fun laden(neu: String) {
-        laedt = true
-        bereich.launch {
-            val ergebnis = withContext(Dispatchers.IO) {
-                runCatching { dateiListe(host, neu, authCode()) }
+    fun load(newPath: String) {
+        loading = true
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { fileList(host, newPath, authCode()) }
             }
-            ergebnis.onSuccess {
-                eintraege = it
-                pfad = neu
-                fehler = null
+            result.onSuccess {
+                entries = it
+                path = newPath
+                errorText = null
             }.onFailure {
-                fehler = it.message
+                errorText = it.message
             }
-            laedt = false
+            loading = false
         }
     }
 
-    LaunchedEffect(Unit) { laden("") }
+    LaunchedEffect(Unit) { load("") }
 
     val uploader = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
-            val name = dateiName(context, uri)
+            val name = fileName(context, uri)
             if (name == null) {
-                fehler = resources.getString(R.string.stream_fehler, "kein Dateiname")
+                errorText = resources.getString(R.string.stream_fehler, "kein Dateiname")
             } else {
-                val ziel = if (pfad.isBlank()) name else "$pfad/$name"
-                bereich.launch {
-                    laedt = true
+                val target = if (path.isBlank()) name else "$path/$name"
+                scope.launch {
+                    loading = true
                     val ok = withContext(Dispatchers.IO) {
-                        runCatching { dateiHochladen(context, host, ziel, name, uri, authCode()) }
+                        runCatching { uploadFile(context, host, target, name, uri, authCode()) }
                             .getOrDefault(false)
                     }
-                    laedt = false
-                    hinweis = if (ok) resources.getString(R.string.stream_upload_fertig, name)
+                    loading = false
+                    notice = if (ok) resources.getString(R.string.stream_upload_fertig, name)
                     else resources.getString(R.string.stream_fehler, "Upload")
-                    laden(pfad)
+                    load(path)
                 }
             }
         }
@@ -239,21 +239,21 @@ fun StreamdDateien(host: String, authCode: () -> String?, onSchliessen: () -> Un
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.Folder, contentDescription = null, tint = TextPrimary)
                     Text(
-                        text = if (pfad.isBlank()) "/" else "/$pfad",
+                        text = if (path.isBlank()) "/" else "/$path",
                         color = TextPrimary,
                         fontSize = 14.sp,
                         modifier = Modifier
                             .weight(1f)
                             .padding(horizontal = 8.dp)
                     )
-                    IconButton(onClick = { uploader.launch(arrayOf("*/*")) }, enabled = !laedt) {
+                    IconButton(onClick = { uploader.launch(arrayOf("*/*")) }, enabled = !loading) {
                         Icon(
                             Icons.Default.Upload,
                             contentDescription = stringResource(R.string.stream_hochladen),
                             tint = TextPrimary
                         )
                     }
-                    IconButton(onClick = onSchliessen) {
+                    IconButton(onClick = onClose) {
                         Icon(
                             Icons.Default.Close,
                             contentDescription = stringResource(R.string.abbrechen),
@@ -261,18 +261,18 @@ fun StreamdDateien(host: String, authCode: () -> String?, onSchliessen: () -> Un
                         )
                     }
                 }
-                fehler?.let { Text(it, color = Color(0xFFFF6B6B), fontSize = 12.sp) }
-                hinweis?.let { Text(it, color = TextSecondary, fontSize = 12.sp) }
-                if (laedt) {
+                errorText?.let { Text(it, color = Color(0xFFFF6B6B), fontSize = 12.sp) }
+                notice?.let { Text(it, color = TextSecondary, fontSize = 12.sp) }
+                if (loading) {
                     Text(stringResource(R.string.stream_laedt), color = TextSecondary, fontSize = 12.sp)
                 }
                 LazyColumn(modifier = Modifier.weight(1f, fill = false)) {
-                    if (pfad.isNotBlank()) {
+                    if (path.isNotBlank()) {
                         item {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { laden(pfad.substringBeforeLast('/', "")) }
+                                    .clickable { load(path.substringBeforeLast('/', "")) }
                                     .padding(vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -281,25 +281,25 @@ fun StreamdDateien(host: String, authCode: () -> String?, onSchliessen: () -> Un
                             }
                         }
                     }
-                    items(eintraege) { eintrag ->
+                    items(entries) { entry ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable {
-                                    if (eintrag.dir) {
-                                        laden(if (pfad.isBlank()) eintrag.name else "$pfad/${eintrag.name}")
+                                    if (entry.dir) {
+                                        load(if (path.isBlank()) entry.name else "$path/${entry.name}")
                                     } else {
-                                        val quelle = if (pfad.isBlank()) eintrag.name else "$pfad/${eintrag.name}"
-                                        bereich.launch {
+                                        val source = if (path.isBlank()) entry.name else "$path/${entry.name}"
+                                        scope.launch {
                                             val ok = withContext(Dispatchers.IO) {
                                                 runCatching {
-                                                    dateiHerunterladen(
-                                                        context, host, quelle, eintrag.name, authCode()
+                                                    downloadFile(
+                                                        context, host, source, entry.name, authCode()
                                                     )
                                                 }.getOrDefault(false)
                                             }
-                                            hinweis = if (ok) {
-                                                resources.getString(R.string.stream_datei_gespeichert, eintrag.name)
+                                            notice = if (ok) {
+                                                resources.getString(R.string.stream_datei_gespeichert, entry.name)
                                             } else {
                                                 resources.getString(R.string.stream_fehler, "Download")
                                             }
@@ -310,23 +310,23 @@ fun StreamdDateien(host: String, authCode: () -> String?, onSchliessen: () -> Un
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
-                                if (eintrag.dir) Icons.Default.Folder
+                                if (entry.dir) Icons.Default.Folder
                                 else Icons.AutoMirrored.Filled.InsertDriveFile,
                                 contentDescription = null,
-                                tint = if (eintrag.dir) Color(0xFFFFA500) else TextSecondary,
+                                tint = if (entry.dir) Color(0xFFFFA500) else TextSecondary,
                                 modifier = Modifier.size(20.dp)
                             )
                             Text(
-                                text = eintrag.name,
+                                text = entry.name,
                                 color = TextPrimary,
                                 fontSize = 14.sp,
                                 modifier = Modifier
                                     .weight(1f)
                                     .padding(horizontal = 10.dp)
                             )
-                            if (!eintrag.dir) {
+                            if (!entry.dir) {
                                 Text(
-                                    text = dateiGroesse(eintrag.groesse),
+                                    text = formatFileSize(entry.size),
                                     color = TextSecondary,
                                     fontSize = 11.sp,
                                     modifier = Modifier.padding(end = 8.dp)
@@ -346,7 +346,7 @@ fun StreamdDateien(host: String, authCode: () -> String?, onSchliessen: () -> Un
     }
 }
 
-private fun dateiGroesse(bytes: Long): String = when {
+private fun formatFileSize(bytes: Long): String = when {
     bytes >= 1024L * 1024L * 1024L -> "%.1f GB".format(bytes / 1024.0 / 1024.0 / 1024.0)
     bytes >= 1024L * 1024L -> "%.1f MB".format(bytes / 1024.0 / 1024.0)
     bytes >= 1024L -> "%.0f kB".format(bytes / 1024.0)
