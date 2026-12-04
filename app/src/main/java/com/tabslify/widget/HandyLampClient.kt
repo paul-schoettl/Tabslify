@@ -61,6 +61,21 @@ object HandyLampClient {
     private const val KEY_HOSE_STATE = "state"
     private const val KEY_HOSE_TOGGLE_AT = "toggle_at"
     private const val HOSE_TOGGLE_COOLDOWN_MS = 3_000L
+    private const val SHUTTER_STATE_PREFS = "shutter_widget"
+    private const val SHUTTER_SB_TABLE = "shutter_state"
+    private const val SHUTTER_STATE_ENDPOINT = "/shutters/state"
+    private const val SHUTTER_OPEN_ENDPOINT = "/shutters/all/open"
+    private const val SHUTTER_CLOSE_ENDPOINT = "/shutters/all/close"
+    private const val SHUTTER_CONNECT_TIMEOUT_MS = 2_000
+    private const val SHUTTER_READ_TIMEOUT_MS = 20_000
+    private const val SHUTTER_MOVE_CONNECT_TIMEOUT_MS = 5_000
+    private const val SHUTTER_MOVE_READ_TIMEOUT_MS = 20_000
+    private const val KEY_SHUTTER_PERCENT = "percent"
+    private const val KEY_SHUTTER_PARTNER = "partner_percent"
+    private const val KEY_SHUTTER_MOVING = "moving"
+    private const val KEY_SHUTTER_MOVE_AT = "move_at"
+    private const val KEY_SHUTTER_CMD_AT = "last_cmd_at"
+    private const val SHUTTER_MOVE_COOLDOWN_MS = 3_000L
 
     @Volatile
     private var authSecret: String = ""
@@ -68,6 +83,16 @@ object HandyLampClient {
     enum class HoseState { UNKNOWN, OFF, ON, P_ONLY, HOSE_ONLY }
 
     enum class HoseResult { DONE, QUEUED, IGNORED }
+
+    enum class ShutterMove { UP, DOWN }
+
+    enum class MoveResult { DONE, QUEUED, IGNORED }
+
+    data class ShutterSnap(
+        val percentS: Int?,
+        val percentN: Int?,
+        val moving: Boolean
+    )
 
     data class LampState(val on: Boolean, val gamingLook: Boolean)
 
@@ -123,6 +148,62 @@ object HandyLampClient {
         val previous = cachedHoses(context)
         storeHoses(context, state)
         return previous != state
+    }
+
+    fun cachedShutterSnap(context: Context): ShutterSnap? {
+        val prefs = context.getSharedPreferences(SHUTTER_STATE_PREFS, Context.MODE_PRIVATE)
+        if (!prefs.contains(KEY_SHUTTER_PERCENT)) return null
+        val percent = prefs.getInt(KEY_SHUTTER_PERCENT, 0)
+        val partner = if (prefs.contains(KEY_SHUTTER_PARTNER)) prefs.getInt(KEY_SHUTTER_PARTNER, percent) else null
+        return ShutterSnap(
+            percentS = percent,
+            percentN = partner,
+            moving = prefs.getBoolean(KEY_SHUTTER_MOVING, false)
+        )
+    }
+
+    fun storeShutterSnap(context: Context, snap: ShutterSnap) {
+        context.getSharedPreferences(SHUTTER_STATE_PREFS, Context.MODE_PRIVATE)
+            .edit {
+                putInt(KEY_SHUTTER_PERCENT, snap.percentS ?: 0)
+                if (snap.percentN != null) putInt(KEY_SHUTTER_PARTNER, snap.percentN)
+                else remove(KEY_SHUTTER_PARTNER)
+                putBoolean(KEY_SHUTTER_MOVING, snap.moving)
+            }
+    }
+
+    fun applyRemoteShutter(context: Context, id: String, percent: Int, moving: Boolean): Boolean {
+        val prefs = context.getSharedPreferences(SHUTTER_STATE_PREFS, Context.MODE_PRIVATE)
+        val currentS = if (prefs.contains(KEY_SHUTTER_PERCENT)) prefs.getInt(KEY_SHUTTER_PERCENT, percent) else percent
+        val currentN = if (prefs.contains(KEY_SHUTTER_PARTNER)) prefs.getInt(KEY_SHUTTER_PARTNER, percent) else null
+        val changed = when (id) {
+            "S" -> currentS != percent
+            "N" -> currentN != percent
+            else -> false
+        }
+        val snap = when (id) {
+            "S" -> ShutterSnap(percent, currentN, moving)
+            "N" -> ShutterSnap(currentS, percent, moving)
+            else -> return false
+        }
+        storeShutterSnap(context, snap)
+        return changed
+    }
+
+    fun isShutterMovePending(context: Context): Boolean {
+        val at = context.getSharedPreferences(SHUTTER_STATE_PREFS, Context.MODE_PRIVATE)
+            .getLong(KEY_SHUTTER_MOVE_AT, 0L)
+        return at > 0L && System.currentTimeMillis() - at < 20_000L
+    }
+
+    fun markShutterMove(context: Context) {
+        context.getSharedPreferences(SHUTTER_STATE_PREFS, Context.MODE_PRIVATE)
+            .edit {putLong(KEY_SHUTTER_MOVE_AT, System.currentTimeMillis())}
+    }
+
+    fun clearShutterMove(context: Context) {
+        context.getSharedPreferences(SHUTTER_STATE_PREFS, Context.MODE_PRIVATE)
+            .edit {remove(KEY_SHUTTER_MOVE_AT)}
     }
 
     fun isCellularOnly(context: Context): Boolean = runCatching {
@@ -288,6 +369,106 @@ object HandyLampClient {
         }
         return cachedHoses(context)
     }
+
+    suspend fun refreshShuttersBestEffort(context: Context): ShutterSnap? {
+        applyAuth(context)
+        val network = lanNetwork(context)
+        if (network != null || localIpv4() != null) {
+            for (host in priorityHosts(context)) {
+                val snap = getShutterSnap(host, network)
+                if (snap != null) {
+                    rememberHost(context, host)
+                    storeShutterSnap(context, snap)
+                    return snap
+                }
+            }
+            val prefix = localIpv4()?.substringBeforeLast('.')
+            if (prefix != null) {
+                val hit = scanSubnet(prefix, network)
+                if (hit != null) {
+                    val snap = getShutterSnap(hit, network)
+                    if (snap != null) {
+                        rememberHost(context, hit)
+                        storeShutterSnap(context, snap)
+                        return snap
+                    }
+                }
+            }
+        }
+        val remote = readShutterSupabase()
+        if (remote != null) {
+            storeShutterSnap(context, remote)
+            return remote
+        }
+        return cachedShutterSnap(context)
+    }
+
+    suspend fun moveShuttersBestEffort(context: Context, move: ShutterMove, source: String): MoveResult {
+        val prefs = context.getSharedPreferences(SHUTTER_STATE_PREFS, Context.MODE_PRIVATE)
+        val now = System.currentTimeMillis()
+        if (now - prefs.getLong(KEY_SHUTTER_CMD_AT, 0L) < SHUTTER_MOVE_COOLDOWN_MS) {
+            return MoveResult.IGNORED
+        }
+        prefs.edit {putLong(KEY_SHUTTER_CMD_AT, now)}
+        applyAuth(context)
+        val target = if (move == ShutterMove.UP) 0 else 100
+        val endpoint = if (move == ShutterMove.UP) SHUTTER_OPEN_ENDPOINT else SHUTTER_CLOSE_ENDPOINT
+        val network = lanNetwork(context)
+        if (network != null || localIpv4() != null) {
+            for (host in priorityHosts(context)) {
+                val snap = postShutterMove(host, endpoint, network)
+                if (snap != null) {
+                    rememberHost(context, host)
+                    storeShutterSnap(context, snap)
+                    return MoveResult.DONE
+                }
+            }
+            val prefix = localIpv4()?.substringBeforeLast('.')
+            if (prefix != null) {
+                val hit = scanSubnet(prefix, network)
+                if (hit != null) {
+                    val snap = postShutterMove(hit, endpoint, network)
+                    if (snap != null) {
+                        rememberHost(context, hit)
+                        storeShutterSnap(context, snap)
+                        return MoveResult.DONE
+                    }
+                }
+            }
+            Log.w(TAG, "Rollladen-LAN fehlgeschlagen, nutze Supabase-Fallback")
+        } else {
+            Log.i(TAG, "Rollladen-LAN uebersprungen: kein lokales Netz")
+        }
+        val guess = ShutterSnap(target, target, true)
+        storeShutterSnap(context, guess)
+        PcCommands.queueShutterMove(move == ShutterMove.UP, source)
+        return MoveResult.QUEUED
+    }
+
+    private suspend fun readShutterSupabase(): ShutterSnap? {
+        val s = readShutterRow("S")
+        val n = readShutterRow("N")
+        if (s == null && n == null) return null
+        val moving = (s?.second ?: false) || (n?.second ?: false)
+        return ShutterSnap(s?.first, n?.first, moving)
+    }
+
+    private suspend fun readShutterRow(id: String): Pair<Int, Boolean>? {
+        return runCatching {
+            val result = Config.safeCall {
+                Config.client
+                    .from(SHUTTER_SB_TABLE)
+                    .select(columns = Columns.list("percent_closed", "moving", "available")) {
+                        filter { eq("id", id) }
+                    }.data
+            }
+            val row = JSONArray(result).optJSONObject(0) ?: return@runCatching null
+            if (!row.has("percent_closed") || row.isNull("percent_closed")) return@runCatching null
+            if (!row.optBoolean("available", true)) return@runCatching null
+            row.optInt("percent_closed") to row.optBoolean("moving", false)
+        }.getOrNull()
+    }
+
 
     suspend fun toggleHosesBestEffort(context: Context, source: String): HoseResult {
         val cooldownPrefs = context.getSharedPreferences(HOSE_STATE_PREFS, Context.MODE_PRIVATE)
@@ -633,6 +814,67 @@ object HandyLampClient {
             connection.disconnect()
         }
     }
+
+    private fun getShutterSnap(host: String, network: Network? = null): ShutterSnap? {
+        val connection = openConnection("http://$host:$API_PORT$SHUTTER_STATE_ENDPOINT", network)
+        return try {
+            connection.requestMethod = "GET"
+            connection.connectTimeout = SHUTTER_CONNECT_TIMEOUT_MS
+            connection.readTimeout = SHUTTER_READ_TIMEOUT_MS
+            connection.setRequestProperty("Accept", "application/json")
+            applyTotp(connection)
+            if (connection.responseCode !in 200..299) return null
+            parseShutterBody(connection.inputStream.bufferedReader().use { it.readText() })
+        } catch (_: Exception) {
+            null
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun postShutterMove(host: String, endpoint: String, network: Network? = null): ShutterSnap? {
+        val connection = openConnection("http://$host:$API_PORT$endpoint", network)
+        return try {
+            connection.requestMethod = "POST"
+            connection.connectTimeout = SHUTTER_MOVE_CONNECT_TIMEOUT_MS
+            connection.readTimeout = SHUTTER_MOVE_READ_TIMEOUT_MS
+            connection.doOutput = true
+            connection.setRequestProperty("Content-Type", "application/json")
+            applyTotp(connection)
+            connection.outputStream.use { it.write(ByteArray(0)) }
+            val code = connection.responseCode
+            if (code !in 200..299) {
+                Log.w(TAG, "Rollladen an $host abgelehnt: HTTP $code")
+                return null
+            }
+            parseShutterBody(connection.inputStream.bufferedReader().use { it.readText() })
+        } catch (e: Exception) {
+            Log.w(TAG, "Rollladen an $host fehlgeschlagen: ${e.message}")
+            null
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun parseShutterBody(body: String): ShutterSnap? = runCatching {
+        val json = JSONObject(body)
+        val entries = json.optJSONArray("shutters") ?: return@runCatching null
+        var percentS: Int? = null
+        var percentN: Int? = null
+        var moving = json.optBoolean("moving", false)
+        for (index in 0 until entries.length()) {
+            val entry = entries.optJSONObject(index) ?: continue
+            if (!entry.has("percent_closed") || entry.isNull("percent_closed")) continue
+            val percent = entry.optInt("percent_closed", 0)
+            when (entry.optString("id")) {
+                "S" -> percentS = percent
+                "N" -> percentN = percent
+            }
+            if (entry.optBoolean("moving", false)) moving = true
+        }
+        if (percentS == null && percentN == null) return@runCatching null
+        ShutterSnap(percentS, percentN, moving)
+    }.getOrNull()
 
     private fun openConnection(url: String, network: Network?): HttpURLConnection {
         val connection = if (network != null) {

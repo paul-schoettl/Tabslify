@@ -1,19 +1,9 @@
 package com.tabslify.widget
 
 import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Paint
-import android.graphics.RectF
 import com.tabslify.core.logging.Log
 import androidx.core.content.edit
-import androidx.core.graphics.createBitmap
-import androidx.core.graphics.toColorInt
 import com.tabslify.core.objects.Config
-import com.tabslify.quiethoursnotificationhelper.laptopIp
-import com.tabslify.quiethoursnotificationhelper.laptopName
-import com.tabslify.quiethoursnotificationhelper.resolveSyncSecret
-import com.tabslify.tabs.authenticator.TotpGenerator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -22,10 +12,6 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicReference
 
 class CookieExpiredException(message: String) : Exception(message)
 
@@ -42,17 +28,21 @@ data class CommandCodeUsage(
     val offlineDays: Int
 )
 
+data class AccountUsage(
+    val account: String,
+    val usage: CommandCodeUsage?,
+    val error: String?,
+    val missing: Boolean,
+    val expired: Boolean,
+    val blocked: Boolean = false
+)
+
 object CommandCodeUsageRepository {
 
     private const val TAG = "CommandCodeWidget"
     private const val PREFS = "commandcode_usage"
     private const val KEY_COOKIE = "cookie"
     private const val KEY_COOKIE_FROM_PC = "cookie_from_pc"
-    private const val KEY_PC_HOST = "pc_host"
-    private const val API_PORT = 8886
-    private const val COOKIE_ENDPOINT = "/commandcode/cookie"
-    private const val SCAN_THREADS = 64
-    private const val SCAN_BUDGET_MS = 4_000L
     private const val CREDITS_URL = "https://api.commandcode.ai/internal/billing/credits"
     private const val SUBSCRIPTIONS_URL =
         "https://api.commandcode.ai/internal/billing/subscriptions?withPending=true"
@@ -72,36 +62,76 @@ object CommandCodeUsageRepository {
         "teams-pro" to 40.0
     )
 
-    suspend fun load(context: Context): CommandCodeUsage = withContext(Dispatchers.IO) {
-        var cookie = readCookie(context)
-        if (cookie.isEmpty() || !cookieIsFromPc(context)) {
-            val fresh = refreshCookieFromPc(context)
+    suspend fun loadAccounts(context: Context): List<AccountUsage> = withContext(Dispatchers.IO) {
+        val accounts = resolveAccounts(context)
+        val offline = fetchOfflineRanges()
+        accounts.map { account -> loadAccount(context, account, offline) }
+    }
+
+    private suspend fun resolveAccounts(context: Context): List<String> {
+        val fetched = PcUsageClient.fetchAccounts(context)
+        if (fetched != null && fetched.isNotEmpty()) return fetched
+        val cached = PcUsageClient.knownAccounts(context)
+        if (cached.isNotEmpty()) return cached
+        return listOf("default")
+    }
+
+    private suspend fun loadAccount(
+        context: Context,
+        account: String,
+        offline: List<Pair<Long, Long>>
+    ): AccountUsage = coroutineScope {
+        var cookie = readCookie(context, account)
+        if (cookie.isEmpty() || !cookieIsFromPc(context, account)) {
+            val fresh = refreshCookieFromPc(context, account)
             if (fresh.isNotEmpty()) {
                 cookie = fresh
-                markCookieFromPc(context)
+                markCookieFromPc(context, account)
             } else if (cookie.isEmpty()) {
-                throw CookieExpiredException("kein Cookie")
+                return@coroutineScope AccountUsage(
+                    account,
+                    null,
+                    "kein Cookie",
+                    missing = true,
+                    expired = false
+                )
             }
         }
         try {
-            fetchUsage(cookie)
+            AccountUsage(account, fetchUsage(cookie, offline), null, missing = false, expired = false)
         } catch (expired: CookieExpiredException) {
-            val refreshed = refreshCookieFromPc(context)
-            if (refreshed.isEmpty() || refreshed == cookie) throw expired
-            markCookieFromPc(context)
-            Log.i(TAG, "Cookie war abgelaufen, neuer Versuch mit frischem Cookie")
-            fetchUsage(refreshed)
+            val refreshed = refreshCookieFromPc(context, account)
+            if (refreshed.isEmpty() || refreshed == cookie) {
+                AccountUsage(account, null, expired.message, missing = false, expired = true)
+            } else {
+                markCookieFromPc(context, account)
+                Log.i(TAG, "Cookie für $account war abgelaufen, neuer Versuch mit frischem Cookie")
+                runCatching { fetchUsage(refreshed, offline) }
+                    .fold(
+                        onSuccess = { usage ->
+                            AccountUsage(account, usage, null, missing = false, expired = false)
+                        },
+                        onFailure = { cause ->
+                            AccountUsage(account, null, cause.message, missing = false, expired = false)
+                        }
+                    )
+            }
+        } catch (blocked: CommandCodeBlockedException) {
+            AccountUsage(account, null, blocked.message, missing = false, expired = false, blocked = true)
+        } catch (e: Exception) {
+            AccountUsage(account, null, e.message, missing = false, expired = false)
         }
     }
 
-    private suspend fun fetchUsage(cookie: String): CommandCodeUsage = coroutineScope {
+    private suspend fun fetchUsage(
+        cookie: String,
+        offline: List<Pair<Long, Long>>
+    ): CommandCodeUsage = coroutineScope {
         val creditsDeferred = async { httpGet(CREDITS_URL, listOf("Cookie" to cookie)) }
         val subscriptionsDeferred = async { httpGet(SUBSCRIPTIONS_URL, listOf("Cookie" to cookie)) }
-        val offlineDeferred = async { fetchOfflineRanges() }
 
         val creditsText = creditsDeferred.await()
         val subscriptionsText = subscriptionsDeferred.await()
-        val offline = offlineDeferred.await()
 
         val creditsRoot = JSONObject(creditsText)
         val credits = creditsRoot.optJSONObject("credits") ?: creditsRoot
@@ -145,172 +175,41 @@ object CommandCodeUsageRepository {
         CommandCodeUsage(planId, used, cap, pct, pacePct, offlineDays)
     }
 
-    private suspend fun refreshCookieFromPc(context: Context): String {
-        val fresh = fetchCookieFromPc(context)?.let { sanitizeCookie(it) }.orEmpty()
+    private suspend fun refreshCookieFromPc(context: Context, account: String): String {
+        val fresh = PcUsageClient.fetchCookie(context, account)?.let { sanitizeCookie(it) }.orEmpty()
         if (fresh.isNotEmpty()) {
-            writeCookie(context, fresh)
+            writeCookie(context, account, fresh)
         }
         return fresh
     }
 
-    private fun cookieIsFromPc(context: Context): Boolean =
+    private fun cookiePrefsKey(context: Context, account: String): String =
+        if (account.isBlank() || account == "default" || account == PcUsageClient.legacyLabel(context)) {
+            KEY_COOKIE
+        } else {
+            "$KEY_COOKIE::$account"
+        }
+
+    private fun cookieIsFromPc(context: Context, account: String): Boolean =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getBoolean(KEY_COOKIE_FROM_PC, false)
+            .getBoolean(fromPcKey(context, account), false)
 
-    private fun markCookieFromPc(context: Context) {
+    private fun fromPcKey(context: Context, account: String): String =
+        "$KEY_COOKIE_FROM_PC::${cookiePrefsKey(context, account)}"
+
+    private fun markCookieFromPc(context: Context, account: String) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit {putBoolean(KEY_COOKIE_FROM_PC, true) }
+            .edit { putBoolean(fromPcKey(context, account), true) }
     }
 
-    private suspend fun fetchCookieFromPc(context: Context): String? = withContext(Dispatchers.IO) {
-        val secret = resolveSecret(context)
-        if (secret.isEmpty()) {
-            Log.w(TAG, "Kein PC-Sync-Secret – Cookie kann nicht beim PC geholt werden")
-            return@withContext null
-        }
-        for (host in pcHosts(context)) {
-            val cookie = requestCookie(host, secret)
-            if (cookie != null) {
-                Log.i(TAG, "Cookie vom PC bezogen: $host")
-                rememberHost(context, host)
-                return@withContext cookie
-            }
-        }
-        val prefix = localIpv4()?.substringBeforeLast('.') ?: return@withContext null
-        val hit = scanSubnet(prefix)
-        if (hit != null) {
-            Log.i(TAG, "PC per Netzwerkscan gefunden: $hit")
-            val cookie = requestCookie(hit, secret)
-            if (cookie != null) rememberHost(context, hit)
-            return@withContext cookie
-        }
-        Log.w(TAG, "Kein PC mit Port $API_PORT im Netz $prefix.0/24 gefunden")
-        null
-    }
-
-    private fun resolveSecret(context: Context): String {
-        val secrets = context.getSharedPreferences("pc_secrets", Context.MODE_PRIVATE)
-        val registered = context.getSharedPreferences("registered_pcs", Context.MODE_PRIVATE)
-        val names = linkedSetOf<String>()
-        if (laptopName.isNotBlank()) names.add(laptopName)
-        names.addAll(registered.all.keys)
-        names.addAll(secrets.all.keys)
-        for (name in names) {
-            resolveSyncSecret(context, name)?.let { if (it.isNotBlank()) return it }
-        }
-        return ""
-    }
-
-    private fun requestCookie(host: String, secret: String): String? {
-        val connection = URL("http://$host:$API_PORT$COOKIE_ENDPOINT").openConnection() as HttpURLConnection
-        return try {
-            connection.requestMethod = "POST"
-            connection.connectTimeout = 4_000
-            connection.readTimeout = 8_000
-            connection.doOutput = true
-            connection.setRequestProperty("Content-Type", "application/json")
-            connection.setRequestProperty("X-Tabslify-Totp", TotpGenerator.generateTOTP(secret))
-            connection.outputStream.use { it.write(ByteArray(0)) }
-            if (connection.responseCode !in 200..299) return null
-            JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
-                .optString("cookie").takeIf { it.isNotBlank() }
-        } catch (_: Exception) {
-            null
-        } finally {
-            connection.disconnect()
-        }
-    }
-
-    private fun pcHosts(context: Context): List<String> {
-        val remembered = knownHost(context)
-        val runtime = runCatching { laptopIp }.getOrNull().orEmpty()
-        return listOf(remembered, runtime)
-            .filter { it.isNotBlank() && it.count { char -> char == '.' } == 3 }
-            .distinct()
-    }
-
-    private fun knownHost(context: Context): String = runCatching {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_PC_HOST, "").orEmpty()
-    }.getOrDefault("")
-
-    private fun rememberHost(context: Context, host: String) {
-        runCatching {
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .edit {putString(KEY_PC_HOST, host)}
-        }
-    }
-
-    private fun scanSubnet(prefix: String): String? {
-        val pool = Executors.newFixedThreadPool(SCAN_THREADS) { runnable ->
-            Thread(runnable, "cc-host-scan").apply { isDaemon = true }
-        }
-        val hit = AtomicReference<String?>(null)
-        try {
-            val pending = CountDownLatch(254)
-            for (last in 1..254) {
-                val host = "$prefix.$last"
-                pool.execute {
-                    try {
-                        if (portOpen(host)) hit.compareAndSet(null, host)
-                    } catch (_: Exception) {
-                    } finally {
-                        pending.countDown()
-                    }
-                }
-            }
-            val deadline = System.currentTimeMillis() + SCAN_BUDGET_MS
-            while (System.currentTimeMillis() < deadline && hit.get() == null) {
-                TimeUnit.MILLISECONDS.sleep(80)
-            }
-        } catch (_: InterruptedException) {
-            Thread.currentThread().interrupt()
-        } finally {
-            pool.shutdownNow()
-        }
-        return hit.get()
-    }
-
-    private fun portOpen(host: String): Boolean {
-        val connection = URL("http://$host:$API_PORT/").openConnection() as HttpURLConnection
-        return try {
-            connection.requestMethod = "POST"
-            connection.connectTimeout = 350
-            connection.readTimeout = 400
-            connection.doOutput = true
-            connection.outputStream.use { it.write(ByteArray(0)) }
-            true
-        } catch (_: Exception) {
-            false
-        } finally {
-            connection.disconnect()
-        }
-    }
-
-    private fun localIpv4(): String? {
-        val interfaces = java.net.NetworkInterface.getNetworkInterfaces() ?: return null
-        while (interfaces.hasMoreElements()) {
-            val candidate = interfaces.nextElement() ?: continue
-            val addresses = candidate.inetAddresses ?: continue
-            while (addresses.hasMoreElements()) {
-                val address = addresses.nextElement()
-                if (address is java.net.Inet4Address && !address.isLoopbackAddress &&
-                    !address.isLinkLocalAddress
-                ) {
-                    val host = address.hostAddress ?: continue
-                    if (host.startsWith("192.168.") || host.startsWith("10.")) return host
-                }
-            }
-        }
-        return null
-    }
-
-    private fun readCookie(context: Context): String = sanitizeCookie(
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_COOKIE, "").orEmpty()
+    private fun readCookie(context: Context, account: String): String = sanitizeCookie(
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(cookiePrefsKey(context, account), "").orEmpty()
     )
 
-    private fun writeCookie(context: Context, value: String) {
+    private fun writeCookie(context: Context, account: String, value: String) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit {putString(KEY_COOKIE, sanitizeCookie(value))}
+            .edit { putString(cookiePrefsKey(context, account), sanitizeCookie(value)) }
     }
 
     private fun sanitizeCookie(raw: String): String {
@@ -397,46 +296,5 @@ object CommandCodeUsageRepository {
                 java.time.OffsetDateTime.parse(value).toInstant().toEpochMilli()
             }.getOrNull()
         }
-    }
-}
-
-object CommandCodeBarRenderer {
-
-    private const val WIDTH = 480
-    private const val HEIGHT = 48
-
-    private val track = "#33FFFFFF".toColorInt()
-    private val inRange = "#22C55E".toColorInt()
-    private val over = "#FFE53935".toColorInt()
-    private val paceLine = "#FFFF1744".toColorInt()
-    private val paceEdge = "#59000000".toColorInt()
-
-    fun render(pct: Double, pacePct: Double): Bitmap {
-        val bitmap = createBitmap(WIDTH, HEIGHT)
-        val canvas = Canvas(bitmap)
-        val radius = HEIGHT / 2.6f
-        val height = HEIGHT.toFloat()
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = track }
-        canvas.drawRoundRect(RectF(0f, 0f, WIDTH.toFloat(), height), radius, radius, paint)
-
-        val usedRight = (WIDTH * (pct.coerceIn(0.0, 100.0) / 100.0)).toFloat()
-        val paceX = (WIDTH * (pacePct.coerceIn(0.0, 100.0) / 100.0)).toFloat()
-
-        paint.color = if (pct > pacePct) over else inRange
-        canvas.drawRoundRect(RectF(0f, 0f, usedRight, height), radius, radius, paint)
-
-        val lineX = paceX.coerceIn(4f, WIDTH - 4f)
-        val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = paceEdge
-            strokeWidth = 8f
-        }
-        canvas.drawLine(lineX, 0f, lineX, height, edge)
-        val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = paceLine
-            strokeWidth = 4f
-        }
-        canvas.drawLine(lineX, 0f, lineX, height, line)
-
-        return bitmap
     }
 }

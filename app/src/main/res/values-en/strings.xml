@@ -2348,6 +2348,11 @@
     <string name="commandcode_widget_expired">Cookie expired</string>
     <string name="commandcode_widget_blocked">Server blocked the request</string>
     <string name="commandcode_widget_loading">Loading …</string>
+    <string name="usage_ring_label_default">Usage</string>
+    <string name="usage_ring_description">%1$s: %2$s %% used</string>
+    <string name="usage_ring_description_pace">%1$s: %2$s %% versus pace</string>
+    <string name="usage_ring_description_mb">%1$s: %2$s MB versus pace</string>
+    <string name="usage_ring_description_unavailable">%1$s: not available</string>
     <string name="lamp_widget_label">Lamp</string>
     <string name="lamp_widget_label_gaming">Lamp (gaming mode)</string>
     <string name="hose_widget_label">Light hoses</string>

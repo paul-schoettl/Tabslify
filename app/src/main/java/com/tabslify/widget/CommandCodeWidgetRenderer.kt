@@ -5,36 +5,61 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.util.TypedValue
 import com.tabslify.core.logging.Log
 import android.view.View
 import android.widget.RemoteViews
 import com.tabslify.R
-import java.util.Locale
-import kotlin.math.abs
 import androidx.core.content.edit
+import java.util.Locale
 
 object CommandCodeWidgetRenderer {
 
     private const val TAG = "CommandCodeWidget"
     private const val PENDING_ALPHA = 96
     private const val NORMAL_ALPHA = 255
+    private const val MAX_RINGS = 3
 
-    enum class PaceState { DATA, LOADING, EXPIRED, BLOCKED, ERROR }
+    private val RING_IDS = intArrayOf(
+        R.id.usage_ring_1,
+        R.id.usage_ring_2,
+        R.id.usage_ring_3
+    )
+
+    private val RING_PERCENT_IDS = intArrayOf(
+        R.id.usage_ring_percent_1,
+        R.id.usage_ring_percent_2,
+        R.id.usage_ring_percent_3
+    )
+
+    private val RING_LABEL_IDS = intArrayOf(
+        R.id.usage_ring_label_1,
+        R.id.usage_ring_label_2,
+        R.id.usage_ring_label_3
+    )
+
+    private val RING_SLOTS = intArrayOf(
+        R.id.usage_ring_slot_1,
+        R.id.usage_ring_slot_2,
+        R.id.usage_ring_slot_3
+    )
 
     fun widgetIds(context: Context): IntArray {
         val manager = AppWidgetManager.getInstance(context)
         return manager.getAppWidgetIds(ComponentName(context, CommandCodeUsageWidget::class.java))
     }
 
-    fun render(context: Context, state: PaceState): RemoteViews =
-        build(context, state, null)
+    fun render(context: Context, snapshot: UsageRingSnapshot?): RemoteViews =
+        build(context, snapshot, null)
 
-    suspend fun renderWithFooter(context: Context, state: PaceState): RemoteViews =
-        build(context, state, footerText(context, readChargeEstimate(context)))
+    suspend fun renderWithFooter(
+        context: Context,
+        snapshot: UsageRingSnapshot?
+    ): RemoteViews = build(context, snapshot, footerText(context, readChargeEstimate(context)))
 
     private fun build(
         context: Context,
-        state: PaceState,
+        snapshot: UsageRingSnapshot?,
         footer: String?
     ): RemoteViews {
         val views = RemoteViews(context.packageName, R.layout.home_bar_widget)
@@ -61,23 +86,127 @@ object CommandCodeWidgetRenderer {
             if (HoseWidgetPending.isPending(context)) PENDING_ALPHA else NORMAL_ALPHA
         )
 
-        val snapshot = WidgetSnapshotStore.read(context)
-        if (snapshot != null) {
-            views.setImageViewBitmap(
-                R.id.cc_widget_bar,
-                CommandCodeBarRenderer.render(snapshot.pct, snapshot.pacePct)
-            )
-            views.setTextViewText(
-                R.id.cc_widget_pace,
-                if (state == PaceState.DATA) paceText(context, snapshot) else stateText(context, state)
-            )
-        } else {
-            views.setImageViewBitmap(R.id.cc_widget_bar, CommandCodeBarRenderer.render(0.0, 0.0))
-            views.setTextViewText(R.id.cc_widget_pace, stateText(context, state))
-        }
+        val shutterPending = HandyLampClient.isShutterMovePending(context)
+        views.setOnClickPendingIntent(R.id.shutter_widget_up, shutterUpPendingIntent(context))
+        views.setOnClickPendingIntent(R.id.shutter_widget_down, shutterDownPendingIntent(context))
+        views.setTextViewText(R.id.shutter_widget_percent, shutterText(context))
+        val shutterAlpha = if (shutterPending) PENDING_ALPHA else NORMAL_ALPHA
+        views.setInt(R.id.shutter_widget_up, "setAlpha", shutterAlpha)
+        views.setInt(R.id.shutter_widget_down, "setAlpha", shutterAlpha)
 
+        applyRings(context, views, snapshot)
         applyFooter(context, views, footer)
         return views
+    }
+
+    private fun applyRings(
+        context: Context,
+        views: RemoteViews,
+        snapshot: UsageRingSnapshot?
+    ) {
+        val rings = (snapshot?.rings ?: emptyList()).take(MAX_RINGS)
+        if (rings.isEmpty()) {
+            val placeholder = UsageRing("", 0.0, null, RingState.ERROR)
+            for (index in 0 until MAX_RINGS) {
+                bindRing(context, views, index, placeholder)
+            }
+            return
+        }
+        for (index in 0 until MAX_RINGS) {
+            val ring = rings.getOrNull(index)
+            if (ring == null) {
+                views.setViewVisibility(RING_SLOTS[index], View.GONE)
+            } else {
+                bindRing(context, views, index, ring)
+            }
+        }
+    }
+
+    private fun bindRing(
+        context: Context,
+        views: RemoteViews,
+        index: Int,
+        ring: UsageRing
+    ) {
+        views.setViewVisibility(RING_SLOTS[index], View.VISIBLE)
+        views.setImageViewBitmap(RING_IDS[index], UsageRingRenderer.render(ring))
+        val hasValue = ring.state == RingState.DATA || ring.state == RingState.STALE
+        val center = if (hasValue) centerText(ring) else null
+        if (center == null) {
+            views.setTextViewText(RING_PERCENT_IDS[index], "—")
+            views.setViewVisibility(RING_PERCENT_IDS[index], View.INVISIBLE)
+        } else {
+            views.setTextViewText(RING_PERCENT_IDS[index], center.first)
+            views.setTextViewTextSize(
+                RING_PERCENT_IDS[index],
+                TypedValue.COMPLEX_UNIT_SP,
+                center.second
+            )
+            views.setViewVisibility(RING_PERCENT_IDS[index], View.VISIBLE)
+        }
+        views.setTextViewText(RING_LABEL_IDS[index], shortLabel(ring.label))
+        views.setContentDescription(RING_IDS[index], ringContentDescription(context, ring))
+        views.setInt(RING_IDS[index], "setAlpha", if (ring.state == RingState.STALE) PENDING_ALPHA else NORMAL_ALPHA)
+    }
+
+    private fun centerText(ring: UsageRing): Pair<String, Float>? {
+        val deltaMb = ring.paceDeltaMb
+        if (deltaMb != null) {
+            val sign = if (deltaMb >= 0) "+" else "-"
+            val size = if (Math.abs(deltaMb) >= 1000) 8f else 9f
+            return "$sign${Math.abs(deltaMb)} MB" to size
+        }
+        val pace = ring.pacePct ?: return String.format(Locale.GERMAN, "%.2f%%", ring.pct) to 9f
+        val delta = ring.pct - pace
+        val sign = if (delta >= 0) "+" else "−"
+        val text = "$sign${String.format(Locale.GERMAN, "%.2f", Math.abs(delta))}%"
+        return text to if (text.length >= 7) 8f else 9f
+    }
+
+    private fun shortLabel(label: String): String {
+        val cleaned = label.replace("Dezember", "Dez")
+            .replace("Januar", "Jan")
+            .replace("Februar", "Feb")
+            .replace("März", "Mär")
+            .replace("April", "Apr")
+            .replace("Mai", "Mai")
+            .replace("Juni", "Jun")
+            .replace("Juli", "Jul")
+            .replace("August", "Aug")
+            .replace("September", "Sep")
+            .replace("Oktober", "Okt")
+            .replace("November", "Nov")
+        return cleaned.take(8).ifBlank { "CC" }
+    }
+
+    private fun ringContentDescription(context: Context, ring: UsageRing): String {
+        if (ring.state == RingState.DATA || ring.state == RingState.STALE) {
+            val delta = ring.paceDeltaMb
+            if (delta != null) {
+                return context.getString(
+                    R.string.usage_ring_description_mb,
+                    ring.label,
+                    if (delta >= 0) "+$delta" else "$delta"
+                )
+            }
+            val pace = ring.pacePct
+            if (pace != null) {
+                val pctDelta = ring.pct - pace
+                val text = String.format(
+                    Locale.GERMAN,
+                    "%s%.2f",
+                    if (pctDelta >= 0) "+" else "−",
+                    Math.abs(pctDelta)
+                )
+                return context.getString(R.string.usage_ring_description_pace, ring.label, text)
+            }
+            return context.getString(
+                R.string.usage_ring_description,
+                ring.label,
+                String.format(Locale.GERMAN, "%.2f", ring.pct)
+            )
+        }
+        return context.getString(R.string.usage_ring_description_unavailable, ring.label)
     }
 
     fun push(context: Context, views: RemoteViews) {
@@ -87,35 +216,21 @@ object CommandCodeWidgetRenderer {
     }
 
     fun pushCurrent(context: Context) {
-        val snapshot = WidgetSnapshotStore.read(context)
-        push(context, render(context, if (snapshot == null) PaceState.LOADING else PaceState.DATA))
+        push(context, render(context, WidgetSnapshotStore.read(context)))
     }
 
     private fun applyFooter(context: Context, views: RemoteViews, footer: String?) {
         val text = footer ?: footerText(context, readChargeEstimateFast(context))
+        val labelsVisible = text == null
+        for (id in RING_LABEL_IDS) {
+            views.setViewVisibility(id, if (labelsVisible) View.VISIBLE else View.GONE)
+        }
         if (text == null) {
             views.setViewVisibility(R.id.home_bar_footer, View.GONE)
         } else {
             views.setTextViewText(R.id.home_bar_footer, text)
             views.setViewVisibility(R.id.home_bar_footer, View.VISIBLE)
         }
-    }
-
-    private fun paceText(context: Context, snapshot: WidgetUsageSnapshot): String {
-        val diffText = String.format(Locale.US, "%.2f %%", abs(snapshot.pct - snapshot.pacePct))
-        return if (snapshot.overPace) {
-            context.getString(R.string.commandcode_widget_over, diffText)
-        } else {
-            context.getString(R.string.commandcode_widget_under, diffText)
-        }
-    }
-
-    private fun stateText(context: Context, state: PaceState): String = when (state) {
-        PaceState.DATA -> context.getString(R.string.commandcode_widget_loading)
-        PaceState.LOADING -> context.getString(R.string.commandcode_widget_loading)
-        PaceState.EXPIRED -> context.getString(R.string.commandcode_widget_expired)
-        PaceState.BLOCKED -> context.getString(R.string.commandcode_widget_blocked)
-        PaceState.ERROR -> context.getString(R.string.commandcode_widget_error)
     }
 
     private fun lampIcon(context: Context): Int = when {
@@ -129,6 +244,19 @@ object CommandCodeWidgetRenderer {
         HandyLampClient.HoseState.P_ONLY -> R.drawable.ic_hose_p
         HandyLampClient.HoseState.HOSE_ONLY -> R.drawable.ic_hose_h
         else -> R.drawable.ic_hose_off
+    }
+
+    private fun shutterText(context: Context): String {
+        val snap = HandyLampClient.cachedShutterSnap(context)
+            ?: return context.getString(R.string.shutter_widget_unavailable)
+        val left = snap.percentS
+        val right = snap.percentN
+        return when {
+            left == null && right == null -> context.getString(R.string.shutter_widget_unavailable)
+            left != null && right != null && left != right ->
+                context.getString(R.string.shutter_widget_pair, left, right)
+            else -> context.getString(R.string.shutter_widget_percent, left ?: right ?: 0)
+        }
     }
 
     private fun refreshPendingIntent(context: Context): PendingIntent =
@@ -155,8 +283,25 @@ object CommandCodeWidgetRenderer {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
-    fun logRender(state: PaceState, cached: Boolean) {
-        Log.d(TAG, "Render: Zustand=$state cache=$cached")
+    private fun shutterUpPendingIntent(context: Context): PendingIntent =
+        PendingIntent.getBroadcast(
+            context,
+            3,
+            Intent(context, CommandCodeUsageWidget::class.java).setAction(CommandCodeUsageWidget.ACTION_SHUTTER_UP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+
+    private fun shutterDownPendingIntent(context: Context): PendingIntent =
+        PendingIntent.getBroadcast(
+            context,
+            4,
+            Intent(context, CommandCodeUsageWidget::class.java).setAction(CommandCodeUsageWidget.ACTION_SHUTTER_DOWN),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+
+    fun logRender(snapshot: UsageRingSnapshot?, cached: Boolean) {
+        val summary = snapshot?.rings?.joinToString { "${it.label}=${it.state}/${"%.1f".format(java.util.Locale.US, it.pct)}" }
+        Log.d(TAG, "Render: Ringe=[${summary.orEmpty()}] cache=$cached")
     }
 }
 

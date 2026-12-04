@@ -59,6 +59,18 @@ class CommandCodeUsageWidget : AppWidgetProvider() {
                 HoseWidgetToggleWorker.enqueue(app)
             }
 
+            ACTION_SHUTTER_UP -> {
+                HandyLampClient.markShutterMove(app)
+                CommandCodeWidgetRenderer.pushCurrent(app)
+                ShutterWidgetMoveWorker.enqueue(app, HandyLampClient.ShutterMove.UP)
+            }
+
+            ACTION_SHUTTER_DOWN -> {
+                HandyLampClient.markShutterMove(app)
+                CommandCodeWidgetRenderer.pushCurrent(app)
+                ShutterWidgetMoveWorker.enqueue(app, HandyLampClient.ShutterMove.DOWN)
+            }
+
             else -> super.onReceive(context, intent)
         }
     }
@@ -67,6 +79,8 @@ class CommandCodeUsageWidget : AppWidgetProvider() {
         const val ACTION_REFRESH = "com.tabslify.widget.COMMANDCODE_REFRESH"
         const val ACTION_LAMP_TOGGLE = "com.tabslify.widget.LAMP_TOGGLE"
         const val ACTION_HOSE_TOGGLE = "com.tabslify.widget.HOSE_TOGGLE"
+        const val ACTION_SHUTTER_UP = "com.tabslify.widget.SHUTTER_UP"
+        const val ACTION_SHUTTER_DOWN = "com.tabslify.widget.SHUTTER_DOWN"
 
         fun updateAll(context: Context) {
             if (!prvt()) return

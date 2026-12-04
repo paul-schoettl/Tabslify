@@ -9,7 +9,6 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.tabslify.core.functions.errorInsert
-import com.tabslify.core.functions.isNetworkFailure
 import com.tabslify.core.objects.prvt
 import java.time.Instant
 import java.util.concurrent.TimeUnit
@@ -26,7 +25,6 @@ class CommandCodeWidgetRefreshWorker(
         val started = SystemClock.elapsedRealtime()
         Log.d(TAG, "Refresh-Worker start")
 
-        var state = CommandCodeWidgetRenderer.PaceState.DATA
         try {
             try {
                 HandyLampClient.refreshBestEffort(app)
@@ -44,43 +42,50 @@ class CommandCodeWidgetRefreshWorker(
             }
 
             try {
-                val usage = CommandCodeUsageRepository.load(app)
-                WidgetSnapshotStore.save(app, usage)
+                HandyLampClient.refreshShuttersBestEffort(app)
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: CookieExpiredException) {
-                state = CommandCodeWidgetRenderer.PaceState.EXPIRED
-                Log.w(TAG, "Cookie abgelaufen")
-            } catch (e: CommandCodeBlockedException) {
-                state = CommandCodeWidgetRenderer.PaceState.BLOCKED
-                Log.w(TAG, "Antwort vom Server abgewiesen")
             } catch (e: Exception) {
-                val upstreamUnavailable = e is CommandCodeServerException && e.status >= 500
-                val keepCache =
-                    WidgetSnapshotStore.read(app) != null && (isNetworkFailure(e) || upstreamUnavailable)
-                if (keepCache) {
-                    state = CommandCodeWidgetRenderer.PaceState.DATA
-                    Log.w(TAG, "Netz-/Serverfehler, Cache bleibt stehen: ${e.message}")
-                } else if (upstreamUnavailable) {
-                    state = CommandCodeWidgetRenderer.PaceState.ERROR
-                    Log.w(TAG, "Anbieter nicht erreichbar: ${e.message}")
-                } else {
-                    state = CommandCodeWidgetRenderer.PaceState.ERROR
-                    errorInsert(
-                        "CommandCodeWidget",
-                        "CommandCode-Abruf fehlgeschlagen: ${e.message}",
-                        Instant.now().toString(),
-                        "ERROR"
-                    )
-                }
+                Log.w(TAG, "Rollladen-Abgleich fehlgeschlagen: ${e.message}")
             }
 
-            CommandCodeWidgetRenderer.push(
-                app,
-                CommandCodeWidgetRenderer.renderWithFooter(app, state)
-            )
-            val cached = WidgetSnapshotStore.read(app) != null
-            CommandCodeWidgetRenderer.logRender(state, cached)
+            val accounts = try {
+                CommandCodeUsageRepository.loadAccounts(app)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "CommandCode-Konten nicht ladbar: ${e.message}")
+                errorInsert(
+                    "CommandCodeWidget",
+                    "CommandCode-Abruf fehlgeschlagen: ${e.message}",
+                    Instant.now().toString(),
+                    "ERROR"
+                )
+                emptyList()
+            }
+            if (accounts.any { it.error != null }) {
+                Log.w(TAG, "Konten mit Fehler: ${accounts.filter { it.error != null }.joinToString { it.account }}")
+            }
+
+            val oneAndOne = try {
+                PcUsageClient.fetchOneAndOne(app)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "1&1-Abruf fehlgeschlagen: ${e.message}")
+                null
+            }
+            val previous = WidgetSnapshotStore.read(app)
+            val snapshot = if (accounts.isEmpty() && oneAndOne == null && previous == null) {
+                null
+            } else {
+                val built = UsageRingSnapshot.from(accounts, oneAndOne, previous)
+                WidgetSnapshotStore.save(app, built)
+                built
+            }
+            CommandCodeWidgetRenderer.push(app, CommandCodeWidgetRenderer.renderWithFooter(app, snapshot))
+            val cached = snapshot != null
+            CommandCodeWidgetRenderer.logRender(snapshot, cached)
             Log.d(TAG, "Refresh-Worker fertig in ${SystemClock.elapsedRealtime() - started} ms")
             return Result.success()
         } catch (e: CancellationException) {
