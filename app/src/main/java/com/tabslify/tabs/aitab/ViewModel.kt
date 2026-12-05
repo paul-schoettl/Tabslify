@@ -278,7 +278,7 @@ class AITabViewModel(application: Application) : AndroidViewModel(application) {
 
     fun openChat(id: String) {
         loadHistory()
-        chats.firstOrNull { it.id == id } ?: run {
+        if (chats.none { it.id == id }) {
             showChatList = false
             return
         }
@@ -358,7 +358,6 @@ class AITabViewModel(application: Application) : AndroidViewModel(application) {
 
     fun regenerateChat(id: String) {
         loadHistory(createIfEmpty = false)
-        val chat = chats.firstOrNull { it.id == id } ?: return
         if (activeChatId != id) {
             activeChatId = id
             resetUiState()
@@ -836,7 +835,7 @@ class AITabViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun encodeImage(ctx: Context, uri: Uri): String? = try {
-        val (outWidth, outHeight) = ctx.contentResolver.openInputStream(uri)?.use { input ->
+        val [outWidth, outHeight] = ctx.contentResolver.openInputStream(uri)?.use { input ->
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeStream(input, null, bounds)
             bounds.outWidth to bounds.outHeight

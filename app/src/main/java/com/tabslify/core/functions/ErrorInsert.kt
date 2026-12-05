@@ -4,16 +4,16 @@ import com.tabslify.core.activities.Tabslify.Companion.serviceScope
 import com.tabslify.core.logging.AppLog
 import com.tabslify.core.logging.LogLevel
 import com.tabslify.core.objects.Config
-import io.github.jan.supabase.exceptions.HttpRequestException as SupabaseHttpRequestException
 import io.github.jan.supabase.functions.functions
 import io.ktor.client.plugins.HttpRequestTimeoutException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.io.IOException
 import java.net.UnknownHostException
+import io.github.jan.supabase.exceptions.HttpRequestException as SupabaseHttpRequestException
 
 fun errorInsert(serviceName: String, errorMessage: String, createdAt: String, severity: String) {
-    errorInsertLocal(serviceName, errorMessage, createdAt, severity)
+    errorInsertLocal(serviceName, errorMessage, severity)
 
     if (!Config.realDevice) return
 
@@ -35,7 +35,7 @@ fun errorInsert(serviceName: String, errorMessage: String, createdAt: String, se
     }
 }
 
-fun errorInsertLocal(serviceName: String, errorMessage: String, createdAt: String, severity: String) {
+fun errorInsertLocal(serviceName: String, errorMessage: String, severity: String) {
     AppLog.write(
         level = when (severity.uppercase()) {
             "ERROR" -> LogLevel.ERROR

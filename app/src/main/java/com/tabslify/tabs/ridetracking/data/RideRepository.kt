@@ -1,6 +1,8 @@
 package com.tabslify.tabs.ridetracking.data
 
 import android.content.Context
+import com.tabslify.core.logging.AppLog
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import java.io.File
 
@@ -8,8 +10,6 @@ class RideRepository(context: Context) {
 
     private val appContext = context.applicationContext
     private val dao = RideDatabase.get(context).dao()
-
-    fun activeRideFlow(): Flow<Ride?> = dao.activeRideFlow()
 
     suspend fun activeRide(): Ride? = dao.activeRide()
 
@@ -24,8 +24,6 @@ class RideRepository(context: Context) {
 
     suspend fun finishedBetween(from: Long, to: Long): List<Ride> =
         dao.finishedBetween(from, to)
-
-    suspend fun staleRecordings(cutoff: Long): List<Ride> = dao.staleRecordings(cutoff)
 
     suspend fun createRide(ride: Ride) = dao.insertRide(ride)
 
@@ -43,8 +41,6 @@ class RideRepository(context: Context) {
 
     suspend fun addEvent(event: RideEvent) = dao.insertEvent(event)
 
-    suspend fun eventsForRide(rideId: String): List<RideEvent> = dao.eventsForRide(rideId)
-
     fun eventsFlowForRide(rideId: String): Flow<List<RideEvent>> = dao.eventsFlowForRide(rideId)
 
     suspend fun addPhoto(photo: RidePhoto) {
@@ -52,16 +48,12 @@ class RideRepository(context: Context) {
         refreshPhotoCount(photo.rideId)
     }
 
-    suspend fun photosForRide(rideId: String): List<RidePhoto> = dao.photosForRide(rideId)
-
     fun photosFlowForRide(rideId: String): Flow<List<RidePhoto>> = dao.photosFlowForRide(rideId)
 
     suspend fun deletePhoto(photo: RidePhoto) {
         dao.deletePhoto(photo.id)
         refreshPhotoCount(photo.rideId)
     }
-
-    suspend fun splitsForRide(rideId: String): List<RideSplit> = dao.splitsForRide(rideId)
 
     fun splitsFlowForRide(rideId: String): Flow<List<RideSplit>> = dao.splitsFlowForRide(rideId)
 
@@ -107,7 +99,7 @@ class RideRepository(context: Context) {
             val end = lastPoint?.timestamp ?: ride.startTime
             val distance = lastPoint?.distanceFromStartM ?: ride.distanceMeters
             val moving = ride.movingTimeMs.takeIf { it > 0L } ?: (end - ride.startTime)
-            val (gain, loss) = RideMetrics.elevationGainLoss(points)
+            val [gain, loss] = RideMetrics.elevationGainLoss(points)
             val avg = if (moving > 0L) distance / (moving / 1000.0) else ride.avgSpeedMps
             val max = points.maxOfOrNull { it.speedMps ?: 0.0 } ?: ride.maxSpeedMps
             val splits = RideMetrics.computeSplits(points, ride.id)
@@ -147,7 +139,16 @@ class RideRepository(context: Context) {
         dao.deleteSplitsForRide(rideId)
         dao.deleteEventsForRide(rideId)
         dao.deleteRide(rideId)
-        runCatching { File(appContext.filesDir, "rides/$rideId").deleteRecursively() }
+        try {
+            val rideDirectory = File(appContext.filesDir, "rides/$rideId")
+            if (rideDirectory.exists() && !rideDirectory.deleteRecursively()) {
+                AppLog.w("RideRepository", "Fahrtedateien konnten nicht vollständig gelöscht werden")
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AppLog.e("RideRepository", "Fahrtedateien konnten nicht gelöscht werden: ${e.message}", e)
+        }
     }
 
     private suspend fun refreshPhotoCount(rideId: String) {

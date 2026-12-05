@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.core.graphics.scale
 import androidx.exifinterface.media.ExifInterface
+import com.tabslify.core.logging.AppLog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -65,13 +66,18 @@ object RidePhotoStore {
             decoded
         }
         val temp = File(file.parentFile, "${file.name}.tmp")
-        runCatching {
+        val compressed = try {
             FileOutputStream(temp).use { output ->
                 scaled.compress(Bitmap.CompressFormat.JPEG, quality, output)
             }
+        } catch (e: Exception) {
+            AppLog.w("RidePhotoStore", "Foto konnte nicht optimiert werden: ${e.message}", e)
+            temp.delete()
+            scaled.recycle()
+            return
         }
         scaled.recycle()
-        if (temp.length() <= 0L) {
+        if (!compressed || temp.length() <= 0L) {
             temp.delete()
             return
         }

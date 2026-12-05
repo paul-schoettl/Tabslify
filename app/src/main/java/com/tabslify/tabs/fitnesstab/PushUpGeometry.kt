@@ -109,7 +109,7 @@ fun estimateSupportPlaneUp(
     listOf(
         PoseLandmarks.LEFT_ANKLE to PoseLandmarks.LEFT_KNEE,
         PoseLandmarks.RIGHT_ANKLE to PoseLandmarks.RIGHT_KNEE
-    ).forEach { (ankleId, kneeId) ->
+    ).forEach { [ankleId, kneeId] ->
         val ankle = point(ankleId)
         val knee = point(kneeId)
         when {
@@ -141,7 +141,7 @@ fun estimateSupportPlaneUp(
                 val normal = first.cross(second)
                 if (normal.length() < MIN_SUPPORT_AREA) continue
                 var up = normal.normalized()
-                if (up.dot(shoulderMid - points[i]) < 0f) up = up * -1f
+                if (up.dot(shoulderMid - points[i]) < 0f) up *= -1f
                 normals.add(up)
             }
         }

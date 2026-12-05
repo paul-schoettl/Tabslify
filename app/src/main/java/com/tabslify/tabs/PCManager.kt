@@ -50,6 +50,12 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.edit
 import com.tabslify.R
 import com.tabslify.core.objects.prvt
+import com.tabslify.core.ui.AccentDim
+import com.tabslify.core.ui.BgCard
+import com.tabslify.core.ui.BgSurface
+import com.tabslify.core.ui.Border
+import com.tabslify.core.ui.ErrorRed
+import com.tabslify.core.ui.SuccessGreen
 import com.tabslify.quiethoursnotificationhelper.ensureRandomSyncSecret
 import com.tabslify.quiethoursnotificationhelper.getTriggerListenerStatus
 import com.tabslify.quiethoursnotificationhelper.laptopIp
@@ -61,12 +67,6 @@ import com.tabslify.quiethoursnotificationhelper.stopAllSyncServices
 import com.tabslify.quiethoursnotificationhelper.syncTodosWithLaptop
 import com.tabslify.tabs.authenticator.TotpGenerator
 import kotlinx.coroutines.delay
-import com.tabslify.core.ui.AccentDim
-import com.tabslify.core.ui.BgCard
-import com.tabslify.core.ui.BgSurface
-import com.tabslify.core.ui.Border
-import com.tabslify.core.ui.ErrorRed
-import com.tabslify.core.ui.SuccessGreen
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -130,7 +130,7 @@ fun PCManagerTab() {
 
     DisposableEffect(prefs, uuidPrefs, secretsPrefs, pendingPrefs, displayNamesPrefs) {
         fun rebuild() {
-            val allPcs = prefs.all.map { (name, regInfo) ->
+            val allPcs = prefs.all.map { [name, regInfo] ->
                 val uuid = uuidPrefs.getString(name, null) ?: "NO_UUID"
                 val secret = resolveSyncSecret(context, name).orEmpty()
                 val liveCode = if (secret.isNotEmpty()) TotpGenerator.generateTOTP(secret) else "?"
@@ -146,7 +146,7 @@ fun PCManagerTab() {
             }
             pcDetailsList = allPcs
 
-            val pending = pendingPrefs.all.map { (name, value) ->
+            val pending = pendingPrefs.all.map { [name, value] ->
                 val data = value.toString().split("|")
                 PendingPc(
                     name = name,

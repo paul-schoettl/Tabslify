@@ -15,6 +15,7 @@ import com.google.mediapipe.tasks.core.Delegate
 import com.google.mediapipe.tasks.vision.core.RunningMode
 import com.google.mediapipe.tasks.vision.poselandmarker.PoseLandmarker
 import com.google.mediapipe.tasks.vision.poselandmarker.PoseLandmarkerResult
+import java.util.concurrent.CancellationException
 
 data class PoseFrame(
     val landmarks: List<NormalizedLandmark>,
@@ -99,7 +100,13 @@ class PoseAnalyzer(
     private fun publish(result: PoseLandmarkerResult, input: MPImage) {
         val inFlight = synchronized(inFlightFrames) { inFlightFrames.pollFirst() }
         if (closed) {
-            runCatching { input.close() }
+            try {
+                input.close()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                onFailure(e)
+            }
             inFlight?.bitmap?.let { if (!it.isRecycled) it.recycle() }
             return
         }
@@ -115,7 +122,13 @@ class PoseAnalyzer(
                 rotationDegrees = inFlight?.rotationDegrees ?: 0
             )
         )
-        runCatching { input.close() }
+        try {
+            input.close()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            onFailure(e)
+        }
         inFlight?.bitmap?.let { if (!it.isRecycled) it.recycle() }
     }
 
@@ -171,7 +184,13 @@ class PoseAnalyzer(
 
     fun close() {
         closed = true
-        runCatching { landmarker?.close() }
+        try {
+            landmarker?.close()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            onFailure(e)
+        }
         landmarker = null
         synchronized(inFlightFrames) {
             while (inFlightFrames.isNotEmpty()) {

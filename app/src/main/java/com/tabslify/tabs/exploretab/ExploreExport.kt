@@ -45,7 +45,7 @@ object ExploreExport {
         val daysArray = JSONArray()
         var day = firstDay
         while (!day.isAfter(lastDay)) {
-            val (start, end) = dayBounds(day, zone)
+            val [start, end] = dayBounds(day, zone)
             val points = repo.pointsForDay(start, end)
             val events = repo.trackerEventsBetween(start, end)
             val segments = repo.segmentsBetween(start, end)
@@ -194,7 +194,7 @@ object ExploreExport {
     private fun toJson(value: Any?): Any = when (value) {
         null -> JSONObject.NULL
         is Map<*, *> -> JSONObject().also { obj ->
-            value.forEach { (key, entry) -> obj.put(key.toString(), toJson(entry)) }
+            value.forEach { [key, entry] -> obj.put(key.toString(), toJson(entry)) }
         }
 
         is List<*> -> JSONArray().also { array ->

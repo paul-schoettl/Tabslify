@@ -23,10 +23,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -140,7 +140,6 @@ private fun uploadFile(
     context: Context,
     host: String,
     destinationPath: String,
-    name: String,
     uri: Uri,
     code: String?
 ): Boolean {
@@ -208,7 +207,7 @@ fun StreamdFiles(host: String, authCode: () -> String?, onClose: () -> Unit) {
                 scope.launch {
                     loading = true
                     val ok = withContext(Dispatchers.IO) {
-                        runCatching { uploadFile(context, host, target, name, uri, authCode()) }
+                        runCatching { uploadFile(context, host, target, uri, authCode()) }
                             .getOrDefault(false)
                     }
                     loading = false

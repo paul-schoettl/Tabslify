@@ -35,11 +35,11 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tabslify.R
+import com.tabslify.core.ui.Accent
+import com.tabslify.core.ui.BgSurface
 import com.tabslify.core.ui.loadLastUrl
 import kotlinx.coroutines.delay
 import kotlin.time.Duration.Companion.milliseconds
-import com.tabslify.core.ui.Accent
-import com.tabslify.core.ui.BgSurface
 
 @Composable
 fun BrowserTabContent(

@@ -1,6 +1,8 @@
 package com.tabslify.tabs.ridetracking.data
 
 import android.content.Context
+import com.tabslify.core.logging.AppLog
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -16,10 +18,14 @@ object RideRecovery {
         val appContext = context.applicationContext
         if (!recovered.compareAndSet(false, true)) return
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-            runCatching {
+            try {
                 RideRepository(appContext).markStaleRecordings(
                     System.currentTimeMillis() - STALE_AFTER_MS
                 )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppLog.e("RideRecovery", "Veraltete Fahrt konnte nicht wiederhergestellt werden: ${e.message}", e)
             }
         }
     }

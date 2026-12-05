@@ -43,9 +43,11 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.tabslify.BuildConfig
+import com.tabslify.core.logging.AppLog
 import com.tabslify.core.ui.AccentSoft
 import com.tabslify.core.ui.BgDeep
 import com.tabslify.core.ui.TextPrimary
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.concurrent.Executors
@@ -92,11 +94,15 @@ fun PushUpCameraScreen(vm: FitnessViewModel) {
 
     DisposableEffect(Unit) {
         onDispose {
-            runCatching {
+            try {
                 analysisHolder.value?.clearAnalyzer()
                 if (boundUseCases.isNotEmpty()) {
                     providerHolder.value?.unbind(*boundUseCases.toTypedArray())
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppLog.w("PushUpCamera", "Kamera-Ressourcen konnten nicht freigegeben werden", e)
             }
             boundUseCases.clear()
             analysisHolder.value = null
@@ -107,7 +113,7 @@ fun PushUpCameraScreen(vm: FitnessViewModel) {
 
     LaunchedEffect(vm.useFrontCamera, rebindKey) {
         analyzer.isFrontCamera = vm.useFrontCamera
-        runCatching {
+        try {
             val provider = withContext(Dispatchers.IO) {
                 ProcessCameraProvider.getInstance(context).get()
             }
@@ -165,12 +171,22 @@ fun PushUpCameraScreen(vm: FitnessViewModel) {
                 }
 
                 bindError = bound.exceptionOrNull()
-                runCatching { provider.unbind(preview, analysis) }
+                try {
+                    provider.unbind(preview, analysis)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    AppLog.w("PushUpCamera", "Nicht gebundene Kamera-Vorschau konnte nicht freigegeben werden", e)
+                }
             }
 
             bindError?.let { throw it }
             vm.errorMessage = null
-        }.onFailure { vm.errorMessage = it.message }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            vm.errorMessage = e.message
+        }
     }
 
     LaunchedEffect(vm.lastRepAtMs) {

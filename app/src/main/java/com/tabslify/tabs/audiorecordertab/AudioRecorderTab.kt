@@ -27,8 +27,10 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.RangeSlider
+import androidx.compose.material3.RangeSliderState
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -58,15 +60,15 @@ import com.tabslify.R
 import com.tabslify.core.objects.Config
 import com.tabslify.core.objects.toast
 import com.tabslify.core.ui.APP_BLUE
-import com.tabslify.core.ui.AlertDialogTabslify
-import java.io.File
-import java.text.SimpleDateFormat
-import java.util.Date
 import com.tabslify.core.ui.Accent
+import com.tabslify.core.ui.AlertDialogTabslify
 import com.tabslify.core.ui.BgSurface
 import com.tabslify.core.ui.ErrorRed
 import com.tabslify.core.ui.TextPrimary
 import com.tabslify.core.ui.TextTertiary
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
 
 @Composable
 private fun MicPermissionDialog(
@@ -359,10 +361,17 @@ fun PlayerSection(
     ) {
         Text(stringResource(R.string.player, file.name), color = TextPrimary)
 
+        val seekState = remember(duration) {
+            SliderState(
+                value = currentPosition,
+                steps = 0,
+                trackRange = 0f..duration.coerceAtLeast(1f)
+            )
+        }
+        seekState.value = currentPosition
         Slider(
-            value = currentPosition,
+            state = seekState,
             onValueChange = onSeek,
-            valueRange = 0f..duration,
             colors = SliderDefaults.colors(
                 thumbColor = APP_BLUE,
                 activeTrackColor = APP_BLUE
@@ -449,7 +458,14 @@ fun ShareDialog(
     onShare: (ClosedFloatingPointRange<Float>) -> Unit,
     vm: AudioRecorderTabViewModel
 ) {
-    var currentRange by remember { mutableStateOf(initialRange) }
+    val rangeState = remember(initialRange, maxDuration) {
+        RangeSliderState(
+            startValue = initialRange.start,
+            endValue = initialRange.endInclusive,
+            steps = 0,
+            trackRange = 0f..maxDuration.coerceAtLeast(1f)
+        )
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -458,9 +474,11 @@ fun ShareDialog(
             Column {
                 Text(stringResource(R.string.bereich_auswahlen), modifier = Modifier.padding(bottom = 16.dp))
                 RangeSlider(
-                    value = currentRange,
-                    onValueChange = { currentRange = it },
-                    valueRange = 0f..maxDuration,
+                    state = rangeState,
+                    onValueChange = {
+                        rangeState.startValue = it.start
+                        rangeState.endValue = it.endInclusive
+                    },
                     enabled = !isProcessing,
                     colors = SliderDefaults.colors(
                         thumbColor = APP_BLUE,
@@ -468,7 +486,10 @@ fun ShareDialog(
                     )
                 )
                 Text(
-                    stringResource(R.string.dauer, vm.formatTime((currentRange.endInclusive - currentRange.start).toInt())),
+                    stringResource(
+                        R.string.dauer,
+                        vm.formatTime((rangeState.endValue - rangeState.startValue).toInt())
+                    ),
                     color = APP_BLUE,
                     modifier = Modifier.padding(top = 8.dp)
                 )
@@ -481,7 +502,7 @@ fun ShareDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onShare(currentRange) },
+                onClick = { onShare(rangeState.startValue..rangeState.endValue) },
                 enabled = !isProcessing,
                 colors = ButtonDefaults.buttonColors(Accent)
             ) { Text("WhatsApp") }

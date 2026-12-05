@@ -32,11 +32,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tabslify.R
-import com.tabslify.core.ui.AccentFill
 import com.tabslify.core.ui.BgCard
 import com.tabslify.core.ui.BgSurface
 import com.tabslify.core.ui.ErrorSoft
-import com.tabslify.core.ui.OnAccentFill
 import com.tabslify.core.ui.SuccessGreen
 import com.tabslify.core.ui.TextPrimary
 import com.tabslify.core.ui.TextSecondary
@@ -113,7 +111,7 @@ fun StudySessionScreen(
                     )
                     if (task.item.kind != "vocab" && !task.item.context.isNullOrBlank()) {
                         Text(
-                            text = task.item.context.orEmpty(),
+                            text = task.item.context,
                             color = TextSecondary,
                             fontSize = 12.sp,
                             maxLines = 6,
@@ -145,7 +143,7 @@ fun StudySessionScreen(
                     )
                     if (!last.correct && !task.item.back.isNullOrBlank()) {
                         Text(
-                            text = stringResource(R.string.study_expected_answer, task.item.back.orEmpty()),
+                            text = stringResource(R.string.study_expected_answer, task.item.back),
                             color = TextSecondary,
                             fontSize = 13.sp,
                         )

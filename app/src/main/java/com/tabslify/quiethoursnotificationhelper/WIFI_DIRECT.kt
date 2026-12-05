@@ -12,7 +12,6 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Context.MODE_PRIVATE
-import android.content.Context.WINDOW_SERVICE
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
@@ -33,10 +32,6 @@ import android.os.PowerManager
 import android.provider.MediaStore
 import android.provider.Settings
 import android.telephony.TelephonyManager
-import com.tabslify.BuildConfig
-import com.tabslify.R
-import com.tabslify.core.logging.Log
-import io.github.jan.supabase.auth.auth
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
@@ -47,7 +42,10 @@ import com.google.firebase.Firebase
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.GenerativeBackend
 import com.google.firebase.ai.type.content
+import com.tabslify.BuildConfig
+import com.tabslify.R
 import com.tabslify.core.activities.Tabslify.Companion.coroutineExceptionHandler
+import com.tabslify.core.functions.VoiceState
 import com.tabslify.core.functions.errorInsert
 import com.tabslify.core.functions.isNetworkFailure
 import com.tabslify.core.functions.postVoiceTapNotification
@@ -56,7 +54,7 @@ import com.tabslify.core.functions.showSimpleNotificationExtern
 import com.tabslify.core.functions.tryStartVoiceService
 import com.tabslify.core.functions.uploadVoiceFile
 import com.tabslify.core.functions.voiceFile
-import com.tabslify.core.functions.VoiceState
+import com.tabslify.core.logging.Log
 import com.tabslify.core.objects.Config
 import com.tabslify.core.objects.Config.FLASHCARD_RECEIVE_PORT
 import com.tabslify.core.objects.Config.INFO_PORT
@@ -71,10 +69,10 @@ import com.tabslify.services.MediaPlayerService.Companion.ACTION_TOGGLE_REPEAT
 import com.tabslify.services.QuietHoursNotificationService.Companion.CHANNEL_ID
 import com.tabslify.services.WhatsAppNotificationListener
 import com.tabslify.tabs.aitab.ChatMessage
+import com.tabslify.tabs.audiorecordertab.AudioForegroundService
 import com.tabslify.tabs.authenticator.TotpGenerator.base32Encode
 import com.tabslify.tabs.authenticator.TotpGenerator.deriveTotpSecretFromUuid
 import com.tabslify.tabs.authenticator.TotpGenerator.generateTOTP
-import com.tabslify.tabs.audiorecordertab.AudioForegroundService
 import com.tabslify.tabs.mediaplayer.AlgorithmicPlaylistRegistry
 import com.tabslify.tabs.mediaplayer.ListenSession
 import com.tabslify.tabs.mediaplayer.MediaAnalyticsManager
@@ -84,11 +82,11 @@ import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.query.Columns
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.isActive
@@ -102,6 +100,7 @@ import kotlinx.serialization.json.put
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
+import java.io.Closeable
 import java.io.IOException
 import java.io.InputStreamReader
 import java.io.PrintWriter
@@ -416,6 +415,18 @@ private fun logWarnThrottled(
     else Log.w("CLOUDSA", message, throwable)
 }
 
+private fun closeSocket(socket: Closeable, description: String) {
+    try {
+        socket.close()
+    } catch (e: IOException) {
+        logWarnThrottled(
+            "socket-close-$description",
+            "Socket konnte nicht geschlossen werden: $description",
+            throwable = e
+        )
+    }
+}
+
 fun onPcCallSuccess() {
     pcCallFailures.set(0)
     reconnectAttempted = false
@@ -524,7 +535,7 @@ private fun listenerNeedsRestart(job: Job?, port: Int): Boolean {
     synchronized(activeServers) {
         activeServers.removeAll { server ->
             val match = runCatching { server.localPort }.getOrNull() == port
-            if (match) runCatching { server.close() }
+            if (match) closeSocket(server, "Listener auf Port $port")
             match
         }
     }
@@ -639,20 +650,20 @@ fun shutdownAllWifiDirectServices(context: Context) {
     smsJob?.cancel(); smsJob = null
     galleryJob?.cancel(); galleryJob = null
 
-    updateServerSocket?.let { runCatching { it.close() } }
+    updateServerSocket?.let { closeSocket(it, "Update-Listener") }
     updateServerSocket = null
-    aiResponseServerSocket?.let { runCatching { it.close() } }
+    aiResponseServerSocket?.let { closeSocket(it, "KI-Antwort-Listener") }
     aiResponseServerSocket = null
-    flashcardResponseSocket?.let { runCatching { it.close() } }
+    flashcardResponseSocket?.let { closeSocket(it, "Karteikarten-Listener") }
     flashcardResponseSocket = null
 
     synchronized(activeServers) {
-        activeServers.forEach { runCatching { it.close() } }
+        activeServers.forEach { closeSocket(it, "Server-Listener") }
         activeServers.clear()
     }
 
     synchronized(activeClients) {
-        activeClients.keys.forEach { runCatching { it.close() } }
+        activeClients.keys.forEach { closeSocket(it, "Client-Verbindung") }
         activeClients.clear()
     }
 
@@ -683,7 +694,7 @@ private fun launchServer(
                         runCatching { it.localPort }.getOrNull() == port
                     }?.let {
                         activeServers.remove(it)
-                        runCatching { it.close() }
+                        closeSocket(it, "Listener auf Port $port")
                     }
                 }
 
@@ -697,7 +708,7 @@ private fun launchServer(
                     try {
                         awaitCancellation()
                     } finally {
-                        runCatching { boundServer.close() }
+                        closeSocket(boundServer, "Listener auf Port $port")
                     }
                 }
                 consecutiveFailures = 0
@@ -757,7 +768,7 @@ private fun launchServer(
                 cancellationCloser?.cancel()
                 server?.let {
                     synchronized(activeServers) { activeServers.remove(it) }
-                    runCatching { it.close() }
+                    closeSocket(it, "Listener auf Port $port")
                 }
             }
             if (isActive) delay((2000L * consecutiveFailures.coerceAtMost(15)).milliseconds)
@@ -862,7 +873,7 @@ suspend fun callVisionRawJpeg(
             val base64Klein = android.util.Base64.encodeToString(klein, android.util.Base64.NO_WRAP)
             val angemeldet = try {
                 Config.ensureAuthSession()
-            } catch (z: Exception) {
+            } catch (_: Exception) {
                 false
             }
             val nvidiaAntwort = try {
@@ -892,7 +903,7 @@ suspend fun callVisionRawJpeg(
             if (!istBrauchbar(nvidiaAntwort) && angemeldet) {
                 sb.setLength(0)
                 for (versuch in 1..2) {
-                    if (versuch > 1) delay(1500)
+                    if (versuch > 1) delay(1500.milliseconds)
                     val strom = StringBuilder()
                     ans = try {
                         sendCommandCodeMessage(
@@ -946,25 +957,23 @@ private fun istBrauchbar(antwort: String?): Boolean {
 private fun verkleinerteJpeg(jpeg: ByteArray, maxPx: Int, qualitaet: Int): ByteArray {
     val original = android.graphics.BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size)
         ?: return jpeg
-    var skaliert: android.graphics.Bitmap? = null
+    var skaliert: Bitmap? = null
     return try {
         val groesste = maxOf(original.width, original.height)
         skaliert = if (groesste <= maxPx) {
             original
         } else {
-            android.graphics.Bitmap.createScaledBitmap(
-                original,
+            original.scale(
                 (original.width * maxPx / groesste).coerceAtLeast(1),
-                (original.height * maxPx / groesste).coerceAtLeast(1),
-                true
+                (original.height * maxPx / groesste).coerceAtLeast(1)
             )
         }
         java.io.ByteArrayOutputStream().use { aus ->
-            skaliert!!.compress(android.graphics.Bitmap.CompressFormat.JPEG, qualitaet, aus)
+            skaliert.compress(Bitmap.CompressFormat.JPEG, qualitaet, aus)
             aus.toByteArray()
         }
     } finally {
-        if (skaliert != null && skaliert !== original) skaliert!!.recycle()
+        if (skaliert != null && skaliert !== original) skaliert.recycle()
         original.recycle()
     }
 }
@@ -1293,11 +1302,9 @@ private fun isTriggerListenerResponsive(timeoutMs: Int): Boolean {
 
 private fun closeClientsForPort(port: Int) {
     val sockets = synchronized(activeClients) {
-        activeClients.filterValues { it == port }.keys.toList().also { keys ->
-            keys.forEach { activeClients.remove(it) }
-        }
+        activeClients.filterValues { it == port }.keys.toList().onEach { activeClients.remove(it) }
     }
-    sockets.forEach { runCatching { it.close() } }
+    sockets.forEach { closeSocket(it, "Verbindung auf Port $port") }
 }
 
 private fun repairTriggerListener(context: Context) {
@@ -1310,7 +1317,7 @@ private fun repairTriggerListener(context: Context) {
         synchronized(activeServers) {
             activeServers.removeAll { server ->
                 val isTrigger = runCatching { server.localPort }.getOrNull() == Config.TRIGGER_PORT
-                if (isTrigger) runCatching { server.close() }
+                if (isTrigger) closeSocket(server, "Trigger-Listener")
                 isTrigger
             }
         }
@@ -1521,7 +1528,7 @@ fun stopAllSyncServices(context: Context) {
             val isTriggerServer =
                 runCatching { server.localPort }.getOrNull() == Config.TRIGGER_PORT
             if (!isTriggerServer) {
-                runCatching { server.close() }
+                closeSocket(server, "Listener beim Beenden")
             }
             !isTriggerServer
         }
@@ -1803,7 +1810,7 @@ fun startUpdateListener(context: Context) {
         } catch (e: Exception) {
             logError("startUpdateListener", e)
         } finally {
-            updateServerSocket?.let { runCatching { it.close() } }
+            updateServerSocket?.let { closeSocket(it, "Update-Listener") }
             updateServerSocket = null
         }
     }
@@ -2735,7 +2742,7 @@ fun buildSessionStatsText(sessions: List<ListenSession>): String {
         "Tracks gesamt: ${totals.size}"
     )
 
-    for ((label, info) in sorted) {
+    for ([label, info] in sorted) {
         val mins = info.first / 1000.0 / 60.0
         val typ = if (info.second == "music") "Musik" else "Podcast"
         lines += "- [$typ] $label: ${"%.1f".format(mins)} min, ${info.third}x"
@@ -3052,7 +3059,7 @@ private fun hotspotIpv4(): String? {
             }
         }
     }
-    val accessPoint = candidates.firstOrNull { (name, _) ->
+    val accessPoint = candidates.firstOrNull { [name, _] ->
         name.startsWith("ap") || name.startsWith("swlan") || name.contains("softap")
     }
     return accessPoint?.second ?: candidates.firstOrNull()?.second
@@ -3072,7 +3079,7 @@ private fun startIpReportHeartbeat(context: Context) {
         while (isActive) {
             val ip = currentSyncIp(ctx)
             if (ip != null) insertMobileIpToSupabase(ip)
-            delay(IP_REPORT_INTERVAL_MS)
+            delay(IP_REPORT_INTERVAL_MS.milliseconds)
         }
     }
 }

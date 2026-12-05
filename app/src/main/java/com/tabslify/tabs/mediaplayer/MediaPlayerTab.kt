@@ -1,3 +1,5 @@
+@file:Suppress("DestructingShortFormNameMismatch")
+
 package com.tabslify.tabs.mediaplayer
 
 import android.Manifest
@@ -9,7 +11,6 @@ import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.MediaStore
-import com.tabslify.core.logging.Log
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -55,6 +56,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BottomAppBar
@@ -66,8 +70,10 @@ import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SheetState
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -77,6 +83,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -88,9 +95,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
@@ -109,6 +116,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.tabslify.R
 import com.tabslify.core.functions.SongHashtags
+import com.tabslify.core.logging.Log
 import com.tabslify.core.ui.Accent
 import com.tabslify.core.ui.AccentDim
 import com.tabslify.core.ui.AccentViolet
@@ -140,11 +148,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.decodeFromJsonElement
-import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.URLDecoder
 import java.text.SimpleDateFormat
@@ -171,6 +179,14 @@ fun formatMsMTB(ms: Long): String {
     val s = (ms % 60_000) / 1_000
     return "%d:%02d".format(m, s)
 }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun rememberExpandedSheetState(): SheetState =
+    rememberBottomSheetState(
+        initialValue = SheetValue.Hidden,
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)
+    )
 
 @Composable
 fun MediaTab(
@@ -345,8 +361,6 @@ fun MediaTab(
             analyticsTarget?.let { target ->
                 AnalyticsBottomSheet(
                     target = target,
-                    songAnalytics = state.songAnalytics,
-                    podcastAnalytics = state.podcastAnalytics,
                     onDismiss = { analyticsTarget = null }
                 )
             }
@@ -389,11 +403,9 @@ fun MediaTab(
 @Composable
 private fun AnalyticsBottomSheet(
     target: Any,
-    songAnalytics: Map<String, SongAnalytics>,
-    podcastAnalytics: Map<String, PodcastAnalytics>,
     onDismiss: () -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberExpandedSheetState()
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -402,12 +414,10 @@ private fun AnalyticsBottomSheet(
     ) {
         when (target) {
             is MediaPlayerService.Song -> {
-                songAnalytics[target.path]
                 SongAnalyticsContent(song = target)
             }
 
             is PodcastEpisode -> {
-                podcastAnalytics[target.path]
                 PodcastAnalyticsContent(episode = target)
             }
         }
@@ -428,7 +438,7 @@ private fun MediaBottomBar(currentTab: MediaTab, onTabSelected: (MediaTab) -> Un
             Triple(MediaTab.MUSIC, stringResource(R.string.musik), "🎵"),
             Triple(MediaTab.PODCASTS, stringResource(R.string.podcasts), "📚")
         )
-        tabs.forEach { (tab, label, icon) ->
+        tabs.forEach { [tab, label, icon] ->
             val selected = currentTab == tab
             NavigationBarItem(
                 selected = selected,
@@ -584,7 +594,7 @@ private fun HomeTab(
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    items(state.algorithmicPlaylists) { (source, songs) ->
+                    items(state.algorithmicPlaylists) { [source, songs] ->
                         AlgorithmicPlaylistCard(
                             source = source,
                             songCount = songs.size,
@@ -720,14 +730,14 @@ private fun HomeTab(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AllStatsBottomSheet(onDismiss: () -> Unit) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberExpandedSheetState()
 
     val allSessions = remember { MediaAnalyticsManager.getSessions() }
 
     val musicGroups = remember(allSessions) {
         allSessions.filter { it.type == "music" }
             .groupBy { it.label }
-            .map { (label, sessions) ->
+            .map { [label, sessions] ->
                 Triple(
                     label,
                     sessions.sumOf { it.listenedMs },
@@ -740,7 +750,7 @@ private fun AllStatsBottomSheet(onDismiss: () -> Unit) {
     val podcastGroups = remember(allSessions) {
         allSessions.filter { it.type == "podcast" }
             .groupBy { it.label }
-            .map { (label, sessions) ->
+            .map { [label, sessions] ->
                 Triple(
                     label,
                     sessions.sumOf { it.listenedMs },
@@ -753,7 +763,7 @@ private fun AllStatsBottomSheet(onDismiss: () -> Unit) {
     val spotifyGroups = remember(allSessions) {
         allSessions.filter { it.source == "spotify" || it.source == "spotify_pc" }
             .groupBy { it.label }
-            .map { (label, sessions) ->
+            .map { [label, sessions] ->
                 Triple(
                     label,
                     sessions.sumOf { it.listenedMs },
@@ -888,7 +898,7 @@ private fun AllStatsBottomSheet(onDismiss: () -> Unit) {
                     ),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    items(items) { (label, totalMs, sessionCount) ->
+                    items(items) { [label, totalMs, sessionCount] ->
                         StatsRow(
                             label = label,
                             totalMs = totalMs,
@@ -1155,7 +1165,7 @@ private fun MusicTab(
                         contentPadding = PaddingValues(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        items(state.algorithmicPlaylists) { (source, songs) ->
+                        items(state.algorithmicPlaylists) { [source, songs] ->
                             AlgorithmicPlaylistCard(
                                 source = source,
                                 songCount = songs.size,
@@ -1469,10 +1479,12 @@ private fun CreatePlaylistBottomSheet(
     onConfirm: (name: String, paths: Set<String>) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var playlistName by remember { mutableStateOf("") }
+    val sheetState = rememberExpandedSheetState()
+    val playlistNameState = rememberTextFieldState()
+    val searchQueryState = rememberTextFieldState()
+    val playlistName = playlistNameState.text.toString()
+    val searchQuery = searchQueryState.text.toString()
     var selectedPaths by remember { mutableStateOf(preselectedPaths) }
-    var searchQuery by remember { mutableStateOf("") }
 
     val filteredSongs = remember(allSongs, searchQuery) {
         if (searchQuery.length < 2) allSongs
@@ -1517,11 +1529,10 @@ private fun CreatePlaylistBottomSheet(
                     Text(stringResource(R.string.playlist_name_platzhalter), color = TextTertiary, fontSize = 15.sp)
                 }
                 BasicTextField(
-                    value = playlistName,
-                    onValueChange = { playlistName = it },
+                    state = playlistNameState,
                     modifier = Modifier.fillMaxWidth(),
                     textStyle = TextStyle(color = TextPrimary, fontSize = 15.sp),
-                    singleLine = true
+                    lineLimits = TextFieldLineLimits.SingleLine
                 )
             }
 
@@ -1539,11 +1550,10 @@ private fun CreatePlaylistBottomSheet(
                     Text(stringResource(R.string.songs_suchen), color = TextTertiary, fontSize = 14.sp)
                 }
                 BasicTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
+                    state = searchQueryState,
                     modifier = Modifier.fillMaxWidth(),
                     textStyle = TextStyle(color = TextPrimary, fontSize = 14.sp),
-                    singleLine = true
+                    lineLimits = TextFieldLineLimits.SingleLine
                 )
             }
 
@@ -1650,8 +1660,9 @@ private fun ShowAssignBottomSheet(
     onCreateShow: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var newShowName by remember { mutableStateOf("") }
+    val sheetState = rememberExpandedSheetState()
+    val newShowNameState = rememberTextFieldState()
+    val newShowName = newShowNameState.text.toString()
     var showCreateField by remember { mutableStateOf(false) }
 
     ModalBottomSheet(
@@ -1770,11 +1781,10 @@ private fun ShowAssignBottomSheet(
                             Text(stringResource(R.string.show_name_platzhalter), color = TextTertiary, fontSize = 15.sp)
                         }
                         BasicTextField(
-                            value = newShowName,
-                            onValueChange = { newShowName = it },
+                            state = newShowNameState,
                             modifier = Modifier.fillMaxWidth(),
                             textStyle = TextStyle(color = TextPrimary, fontSize = 15.sp),
-                            singleLine = true
+                            lineLimits = TextFieldLineLimits.SingleLine
                         )
                     }
                     Spacer(Modifier.height(8.dp))
@@ -1784,7 +1794,10 @@ private fun ShowAssignBottomSheet(
                                 .weight(1f)
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(BgCard)
-                                .clickable { showCreateField = false; newShowName = "" }
+                                .clickable {
+                                    showCreateField = false
+                                    newShowNameState.setTextAndPlaceCursorAtEnd("")
+                                }
                                 .padding(vertical = 12.dp),
                             contentAlignment = Alignment.Center
                         ) {
@@ -2131,6 +2144,19 @@ private fun CompletionRing(fraction: Float, size: Dp, color: Color) {
 
 @Composable
 private fun SearchBar(query: String, onQueryChange: (String) -> Unit) {
+    val queryState = rememberTextFieldState(query)
+    val currentQuery = queryState.text.toString()
+
+    LaunchedEffect(query) {
+        if (queryState.text.toString() != query) {
+            queryState.setTextAndPlaceCursorAtEnd(query)
+        }
+    }
+
+    LaunchedEffect(queryState) {
+        snapshotFlow { queryState.text.toString() }.collect { onQueryChange(it) }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -2139,15 +2165,14 @@ private fun SearchBar(query: String, onQueryChange: (String) -> Unit) {
             .background(BgSurface)
             .padding(horizontal = 16.dp, vertical = 14.dp)
     ) {
-        if (query.isEmpty()) {
+        if (currentQuery.isEmpty()) {
             Text(stringResource(R.string.songs_podcasts_shows_suchen), color = TextTertiary, fontSize = 15.sp)
         }
         BasicTextField(
-            value = query,
-            onValueChange = onQueryChange,
+            state = queryState,
             modifier = Modifier.fillMaxWidth(),
             textStyle = TextStyle(color = TextPrimary, fontSize = 15.sp),
-            singleLine = true
+            lineLimits = TextFieldLineLimits.SingleLine
         )
     }
 }
@@ -2749,7 +2774,7 @@ private fun PlaylistDetailSheet(
     onDismiss: () -> Unit,
     algorithmicSourceId: String? = null
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberExpandedSheetState()
     val context = LocalContext.current
 
     ModalBottomSheet(
@@ -2894,9 +2919,6 @@ data class ListenSession(
     val repeatCount: Int = 1,
     val source: String = "local"
 )
-
-data class SongAnalytics(val path: String)
-data class PodcastAnalytics(val path: String, val showId: String)
 
 object MediaAnalyticsManager {
 
@@ -3124,9 +3146,6 @@ data class MediaUiState(
     val episodes: List<PodcastEpisode> = emptyList(),
     val shows: List<PodcastShow> = emptyList(),
 
-    val songAnalytics: Map<String, SongAnalytics> = emptyMap(),
-    val podcastAnalytics: Map<String, PodcastAnalytics> = emptyMap(),
-
     val userPlaylists: List<MediaPlayerService.Playlist> = emptyList(),
     val algorithmicPlaylists: List<Pair<PlaylistSource, List<MediaPlayerService.Song>>> = emptyList(),
     val globalStats: MediaAnalyticsManager.GlobalStats = MediaAnalyticsManager.GlobalStats(),
@@ -3220,7 +3239,7 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
                             seed = seed
                         )
                     )
-                }.filter { (_, list) -> list.isNotEmpty() }
+                }.filter { [_, list] -> list.isNotEmpty() }
             }
             _uiState.value = _uiState.value.copy(algorithmicPlaylists = computed)
         }
@@ -3316,14 +3335,12 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
                         seed = System.currentTimeMillis() / 86_400_000L
                     )
                 )
-            }.filter { (_, songs) -> songs.isNotEmpty() }
+            }.filter { [_, songs] -> songs.isNotEmpty() }
 
             _uiState.value = _uiState.value.copy(
                 songs = songs,
                 episodes = episodes,
                 shows = shows,
-                songAnalytics = emptyMap(),
-                podcastAnalytics = emptyMap(),
                 algorithmicPlaylists = algPlaylists,
                 globalStats = globalStats,
                 userPlaylists = userPlaylists,
@@ -3615,7 +3632,6 @@ interface PlaylistSource {
     val icon: String
     val accentColor: Color
     val refreshWhilePlaying: Boolean
-        get() = true
     fun getSongs(input: PlaylistInput): List<MediaPlayerService.Song>
 }
 
@@ -3627,11 +3643,12 @@ object RecentlyPlayedPlaylist : PlaylistSource {
     override val type = PlaylistSourceType.ALGORITHMIC
     override val icon = "🕐"
     override val accentColor = Accent
+    override val refreshWhilePlaying = true
     override fun getSongs(input: PlaylistInput): List<MediaPlayerService.Song> {
         val lastPlayedMap = MediaAnalyticsManager.getSessions()
             .filter { it.type == "music" }
             .groupBy { it.label }
-            .mapValues { (_, s) -> s.maxOf { it.startedAt } }
+            .mapValues { [_, s] -> s.maxOf { it.startedAt } }
             .toMutableMap()
         val nowPlaying = input.nowPlayingName
         if (!nowPlaying.isNullOrBlank()) lastPlayedMap[nowPlaying] = Long.MAX_VALUE
@@ -3649,6 +3666,7 @@ object NeverPlayedPlaylist : PlaylistSource {
     override val type = PlaylistSourceType.ALGORITHMIC
     override val icon = "🌱"
     override val accentColor = Color(0xFF4CC9FF)
+    override val refreshWhilePlaying = true
 
     override fun getSongs(
         input: PlaylistInput
@@ -3671,6 +3689,7 @@ object MostPlayedPlaylist : PlaylistSource {
     override val type = PlaylistSourceType.ALGORITHMIC
     override val icon = "🔥"
     override val accentColor = Color(0xFFB45CFC)
+    override val refreshWhilePlaying = true
 
     override fun getSongs(
         input: PlaylistInput
@@ -3740,6 +3759,7 @@ object FavoritesPlaylist : PlaylistSource {
     override val type = PlaylistSourceType.ALGORITHMIC
     override val icon = "⭐"
     override val accentColor = AccentDim
+    override val refreshWhilePlaying = true
 
     private var _appContext: Context? = null
     fun setContext(ctx: Context) {
@@ -3908,7 +3928,7 @@ object PodcastShowManager {
     fun resolveShowForEpisode(path: String, title: String): String {
         val combined = ("$path $title").lowercase().replace('\u2019', '\'').replace('\u2018', '\'')
             .replace('\u201C', '"').replace('\u201D', '"')
-        extraPatterns.forEach { (pattern, showId) ->
+        extraPatterns.forEach { [pattern, showId] ->
             if (combined.contains(pattern)) return showId
         }
         for ((id, _, _, matchPatterns, _, _) in shows) {
@@ -3928,7 +3948,7 @@ object PodcastShowManager {
             ?: return@forEach
             result[show]?.add(ep)
         }
-        return result.filter { (show, eps) -> eps.isNotEmpty() || show.id == "unassigned" }
+        return result.filter { [show, eps] -> eps.isNotEmpty() || show.id == "unassigned" }
     }
 
 
@@ -4055,7 +4075,7 @@ fun AiResponseHistorySheet(
     context: Context,
     onDismiss: () -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberExpandedSheetState()
     var entries by remember { mutableStateOf(loadAllAiResponses(context)) }
 
     ModalBottomSheet(

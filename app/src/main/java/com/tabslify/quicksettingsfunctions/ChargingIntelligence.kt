@@ -127,9 +127,11 @@ object ChargeSessionRepository {
     }
 
     private fun persistCurrentSession(session: ChargingSession) = appScope.launch(Dispatchers.IO) {
-        runCatching {
+        try {
             context.getSharedPreferences("charge_session", Context.MODE_PRIVATE)
                 .edit { putString("current", json.encodeToString(session)) }
+        } catch (e: Exception) {
+            Log.e("ChargeSync", "Aktuelle Ladesession konnte nicht gespeichert werden", e)
         }
     }
 
@@ -141,10 +143,12 @@ object ChargeSessionRepository {
     }
 
     private fun persistSessions(sessions: List<ChargingSession>) = appScope.launch(Dispatchers.IO) {
-        runCatching {
+        try {
             context.getSharedPreferences("charge_sessions", Context.MODE_PRIVATE)
                 .edit { putString("all", json.encodeToString(sessions)) }
             syncSessionsToSupabase(sessions)
+        } catch (e: Exception) {
+            Log.e("ChargeSync", "Ladesessions konnten nicht gespeichert werden", e)
         }
     }
 
@@ -325,11 +329,19 @@ class ChargingTrackerService : Service() {
     override fun onDestroy() {
         super.onDestroy()
         if (batteryRegistered) {
-            runCatching { unregisterReceiver(batteryReceiver) }
+            try {
+                unregisterReceiver(batteryReceiver)
+            } catch (e: Exception) {
+                Log.e("ChargeSync", "Batterie-Receiver konnte nicht abgemeldet werden", e)
+            }
             batteryRegistered = false
         }
         if (allowRegistered) {
-            runCatching { unregisterReceiver(allowReceiver) }
+            try {
+                unregisterReceiver(allowReceiver)
+            } catch (e: Exception) {
+                Log.e("ChargeSync", "Freigabe-Receiver konnte nicht abgemeldet werden", e)
+            }
             allowRegistered = false
         }
         getSystemService(NotificationManager::class.java).cancel(NOTIF_PERMISSION_ID)

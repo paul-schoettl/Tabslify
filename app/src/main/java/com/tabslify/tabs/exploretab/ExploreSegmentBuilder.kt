@@ -28,7 +28,7 @@ object ExploreSegmentBuilder {
 
     suspend fun rebuildDay(context: Context, day: LocalDate, force: Boolean = false) {
         val repo = ExploreRepository(context)
-        val (dayStart, dayEnd) = dayBounds(day)
+        val [dayStart, dayEnd] = dayBounds(day)
 
         if (!force && day != LocalDate.now() && repo.hasSegmentsForDay(dayStart, dayEnd)) {
             return
@@ -41,7 +41,7 @@ object ExploreSegmentBuilder {
         }
 
         val previousStays = repo.existingStaysForDay(dayStart, dayEnd)
-        val (segments, unnamedStays) = build(points)
+        val [segments, unnamedStays] = build(points)
         val stays = unnamedStays.map { stay ->
             val matched = previousStays.firstOrNull {
                 it.startTime == stay.startTime && it.endTime == stay.endTime && it.placeName != null

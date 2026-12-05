@@ -18,6 +18,9 @@ import com.tabslify.R
 import com.tabslify.core.functions.errorInsert
 import com.tabslify.core.objects.Config
 import com.tabslify.core.objects.prvt
+import com.tabslify.core.ui.AccentDim
+import com.tabslify.core.ui.ErrorRed
+import com.tabslify.core.ui.SuccessGreen
 import com.tabslify.core.ui.getDeviceName
 import com.tabslify.privatetabslifyapp.isOnline
 import io.github.jan.supabase.postgrest.postgrest
@@ -31,9 +34,6 @@ import java.time.Instant
 import javax.crypto.Cipher
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
-import com.tabslify.core.ui.AccentDim
-import com.tabslify.core.ui.ErrorRed
-import com.tabslify.core.ui.SuccessGreen
 
 @Entity(tableName = "passwords")
 data class PasswordEntry(

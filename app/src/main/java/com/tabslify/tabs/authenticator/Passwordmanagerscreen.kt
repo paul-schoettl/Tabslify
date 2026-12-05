@@ -30,8 +30,16 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicSecureTextField
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextObfuscationMode
+import androidx.compose.foundation.text.input.byValue
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -67,10 +75,10 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -88,8 +96,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -103,20 +109,20 @@ import com.tabslify.core.activities.Tabslify.Companion.appScope
 import com.tabslify.core.objects.Config
 import com.tabslify.core.objects.Config.realDevice
 import com.tabslify.core.objects.prvt
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import com.tabslify.core.ui.Accent
 import com.tabslify.core.ui.BgCard
 import com.tabslify.core.ui.BgDeep
 import com.tabslify.core.ui.BgSurface
 import com.tabslify.core.ui.ErrorRed
+import com.tabslify.core.ui.SuccessGreen
 import com.tabslify.core.ui.TextPrimary
 import com.tabslify.core.ui.TextSecondary
 import com.tabslify.core.ui.TextTertiary
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.time.Duration.Companion.milliseconds
-import com.tabslify.core.ui.SuccessGreen
 
 val Surface1 = BgDeep
 val Surface2 = BgSurface
@@ -503,7 +509,6 @@ private fun PasswordCard(
 ) {
     var showMenu by remember { mutableStateOf(false) }
     val accent = MaterialTheme.colorScheme.primary
-    entry.name.take(2).uppercase()
 
     Box(
         modifier = Modifier
@@ -912,12 +917,21 @@ fun AddEditPasswordDialog(
     var name by remember { mutableStateOf(initial?.name ?: "") }
     var url by remember { mutableStateOf(initial?.url ?: "") }
     var username by remember { mutableStateOf(initial?.username ?: "") }
-    var password by remember { mutableStateOf(initial?.password ?: "") }
     var notes by remember { mutableStateOf(initial?.notes ?: "") }
     var showPass by remember { mutableStateOf(false) }
     var showGen by remember { mutableStateOf(false) }
 
-    var twoFaSecret by remember { mutableStateOf("") }
+    val passwordState = rememberTextFieldState(initial?.password ?: "")
+    val password = passwordState.text.toString()
+
+    val twoFaState = rememberTextFieldState()
+    val twoFaSecret = twoFaState.text.toString()
+    val twoFaTransformation = remember {
+        InputTransformation.byValue { _, proposed ->
+            val v = extractTotpSecret(proposed.toString())
+            if (v == "NULL") "" else v
+        }
+    }
     var showScanner by remember { mutableStateOf(false) }
     var existingTwoFaEntry by remember { mutableStateOf<TwoFAEntry?>(null) }
 
@@ -932,7 +946,7 @@ fun AddEditPasswordDialog(
                         (entryUrl.isNotEmpty() && n.split(" ").any { entryUrl.contains(it) })
             }
             val raw = existingTwoFaEntry?.secret ?: ""
-            twoFaSecret = if (raw == "null" || raw.isBlank()) "" else raw
+            twoFaState.setTextAndPlaceCursorAtEnd(if (raw == "null" || raw.isBlank()) "" else raw)
         }
     }
 
@@ -943,7 +957,7 @@ fun AddEditPasswordDialog(
         SilentCaptureScreen(
             onDismiss = { showScanner = false },
             onSecretScanned = { scannedSecret ->
-                twoFaSecret = scannedSecret
+                twoFaState.setTextAndPlaceCursorAtEnd(scannedSecret)
                 showScanner = false
             }
         )
@@ -952,7 +966,10 @@ fun AddEditPasswordDialog(
 
     if (showGen) {
         PasswordGeneratorSheet(
-            onAccept = { generated -> password = generated; showGen = false },
+            onAccept = { generated ->
+                passwordState.setTextAndPlaceCursorAtEnd(generated)
+                showGen = false
+            },
             onDismiss = { showGen = false }
         )
         return
@@ -1012,11 +1029,9 @@ fun AddEditPasswordDialog(
                         .padding(end = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    BasicTextField(
-                        value = password,
-                        onValueChange = { password = it },
-                        singleLine = true,
-                        visualTransformation = if (showPass) VisualTransformation.None else PasswordVisualTransformation(),
+                    BasicSecureTextField(
+                        state = passwordState,
+                        textObfuscationMode = if (showPass) TextObfuscationMode.Visible else TextObfuscationMode.Hidden,
                         textStyle = TextStyle(
                             color = TextP,
                             fontSize = 14.sp,
@@ -1079,12 +1094,9 @@ fun AddEditPasswordDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     BasicTextField(
-                        value = twoFaSecret,
-                        onValueChange = {
-                            val v = extractTotpSecret(it)
-                            twoFaSecret = if (v == "NULL") "" else v
-                        },
-                        singleLine = true,
+                        state = twoFaState,
+                        inputTransformation = twoFaTransformation,
+                        lineLimits = TextFieldLineLimits.SingleLine,
                         textStyle = TextStyle(
                             color = if (twoFaSecret.isNotEmpty()) AccentBlue else TextS,
                             fontSize = 13.sp,
@@ -1093,7 +1105,7 @@ fun AddEditPasswordDialog(
                         modifier = Modifier
                             .weight(1f)
                             .padding(start = 12.dp, top = 12.dp, bottom = 12.dp),
-                        decorationBox = { inner ->
+                        decorator = { innerTextField ->
                             Box {
                                 if (twoFaSecret.isEmpty()) {
                                     Text(
@@ -1103,13 +1115,13 @@ fun AddEditPasswordDialog(
                                         fontFamily = FontFamily.Monospace
                                     )
                                 }
-                                inner()
+                                innerTextField()
                             }
                         }
                     )
                     if (twoFaSecret.isNotEmpty()) {
                         IconButton(
-                            onClick = { twoFaSecret = "" },
+                            onClick = { twoFaState.clearText() },
                             modifier = Modifier.size(36.dp)
                         ) {
                             Icon(
@@ -1225,7 +1237,9 @@ fun PasswordGeneratorSheet(
     onAccept: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var length by remember { mutableFloatStateOf(20f) }
+    val trackRange = 8f..64f
+    val lengthState = rememberSliderState(value = 20f, trackRange = trackRange)
+    val length = lengthState.value
     var useLower by remember { mutableStateOf(true) }
     var useUpper by remember { mutableStateOf(true) }
     var useDigits by remember { mutableStateOf(true) }
@@ -1327,9 +1341,8 @@ fun PasswordGeneratorSheet(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.lange), color = TextS, fontSize = 13.sp, modifier = Modifier.width(60.dp))
                 Slider(
-                    value = length,
-                    onValueChange = { length = it },
-                    valueRange = 8f..64f,
+                    state = lengthState,
+                    onValueChange = { lengthState.value = it },
                     modifier = Modifier.weight(1f),
                     colors = SliderDefaults.colors(
                         thumbColor = AccentBlue,

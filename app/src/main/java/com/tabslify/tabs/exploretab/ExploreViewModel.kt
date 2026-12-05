@@ -55,32 +55,32 @@ class ExploreViewModel(app: Application) : AndroidViewModel(app) {
     val exportStatus: StateFlow<String?> = _exportStatus.asStateFlow()
 
     val daySegments: StateFlow<List<Segment>> = _selectedDate.flatMapLatest { day ->
-        val (start, end) = dayBounds(day)
+        val [start, end] = dayBounds(day)
         repo.segmentsForDay(start, end)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val dayStays: StateFlow<List<Stay>> = _selectedDate.flatMapLatest { day ->
-        val (start, end) = dayBounds(day)
+        val [start, end] = dayBounds(day)
         repo.staysForDay(start, end)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val dayPoints: StateFlow<List<RawPoint>> = _selectedDate.flatMapLatest { day ->
-        val (start, end) = dayBounds(day)
+        val [start, end] = dayBounds(day)
         repo.pointsForDayFlow(start, end)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val dayRides: StateFlow<List<Ride>> = _selectedDate.flatMapLatest { day ->
-        val (start, end) = dayBounds(day)
+        val [start, end] = dayBounds(day)
         rideRepo.finishedBetweenFlow(start, end)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val dayExportEnabled: StateFlow<Boolean> = _selectedDate.flatMapLatest { day ->
-        val (start, end) = dayBounds(day)
+        val [start, end] = dayBounds(day)
         repo.hasDataFlow(start, end)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     val weekExportEnabled: StateFlow<Boolean> = _selectedDate.flatMapLatest { day ->
-        val (start, end) = dayBounds(day.minusDays(6))
+        val [start, end] = dayBounds(day.minusDays(6))
         repo.hasDataFlow(start, end)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 

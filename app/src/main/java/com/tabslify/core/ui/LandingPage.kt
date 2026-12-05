@@ -51,9 +51,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -65,6 +65,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.systemGestureExclusion
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
@@ -84,6 +85,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -133,6 +135,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -142,7 +145,6 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
@@ -168,12 +170,12 @@ import com.tabslify.core.objects.Config
 import com.tabslify.core.objects.Config.client
 import com.tabslify.core.objects.Config.realDevice
 import com.tabslify.core.objects.HomeLocation
-import com.tabslify.quiethoursnotificationhelper.checkPermissionsForPrvt
 import com.tabslify.core.objects.PasswordStorage
 import com.tabslify.core.objects.PrefsBackup
 import com.tabslify.core.objects.prvt
 import com.tabslify.core.objects.toast
 import com.tabslify.privatetabslifyapp.isOnline
+import com.tabslify.quiethoursnotificationhelper.checkPermissionsForPrvt
 import com.tabslify.tabs.ainotify.AiNotifyHost
 import com.tabslify.tabs.aitab.AITabViewModel
 import com.tabslify.tabs.mediaplayer.MediaAnalyticsManager
@@ -190,6 +192,7 @@ import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.providers.builtin.Email
 import io.github.jan.supabase.auth.status.SessionStatus
 import io.github.jan.supabase.storage.Storage
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
@@ -198,7 +201,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
 import kotlin.time.Duration.Companion.milliseconds
-import androidx.compose.ui.platform.LocalLocale
 
 private val prvtOnlyMenuItems = setOf(
     MenuItem.GMAIL,
@@ -718,8 +720,10 @@ fun LandingPageOrApp(
 
 @Composable
 fun MasterPasswordSetupScreen(modifier: Modifier, onPasswordSaved: (String) -> Unit) {
-    var input by remember { mutableStateOf("") }
-    var confirmed by remember { mutableStateOf("") }
+    val inputState = rememberTextFieldState()
+    val confirmedState = rememberTextFieldState()
+    val input = inputState.text.toString()
+    val confirmed = confirmedState.text.toString()
     val isValid = input.length >= 20 && input == confirmed
 
     Box(
@@ -745,18 +749,14 @@ fun MasterPasswordSetupScreen(modifier: Modifier, onPasswordSaved: (String) -> U
                 fontSize = 13.sp
             )
 
-            OutlinedTextField(
-                value = input,
-                onValueChange = { input = it },
+            OutlinedSecureTextField(
+                state = inputState,
                 label = { Text(stringResource(R.string.passwort)) },
-                visualTransformation = PasswordVisualTransformation(),
                 modifier = Modifier.fillMaxWidth()
             )
-            OutlinedTextField(
-                value = confirmed,
-                onValueChange = { confirmed = it },
+            OutlinedSecureTextField(
+                state = confirmedState,
                 label = { Text(stringResource(R.string.wiederholen)) },
-                visualTransformation = PasswordVisualTransformation(),
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -861,7 +861,7 @@ fun SupabaseLoadingScreen() {
 @Composable
 fun SupabaseLoginScreen(onLoggedIn: () -> Unit) {
     var email by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
+    val passwordState = rememberTextFieldState()
     var error by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -921,13 +921,10 @@ fun SupabaseLoginScreen(onLoggedIn: () -> Unit) {
                     )
                 )
                 Spacer(Modifier.height(12.dp))
-                OutlinedTextField(
-                    value = password,
-                    onValueChange = { password = it },
+                OutlinedSecureTextField(
+                    state = passwordState,
                     label = { Text(stringResource(R.string.passwort)) },
-                    visualTransformation = PasswordVisualTransformation(),
                     modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
                     colors = TextFieldDefaults.colors(
                         focusedTextColor = Color.White,
                         unfocusedTextColor = Color.White,
@@ -958,9 +955,12 @@ fun SupabaseLoginScreen(onLoggedIn: () -> Unit) {
                     scope.launch {
                         try {
                             client.auth.signInWith(Email) {
-                                this.email = email; this.password = password
+                                this.email = email
+                                this.password = passwordState.text.toString()
                             }
                             onLoggedIn()
+                        } catch (e: CancellationException) {
+                            throw e
                         } catch (e: Exception) {
                             error = e.message
                         } finally {
@@ -1278,7 +1278,7 @@ fun LanguageSelectionDialog(onDismiss: () -> Unit) {
         },
         text = {
             Column {
-                options.forEach { (tag, label) ->
+                options.forEach { [tag, label] ->
                     val selected = tag == current
                     TextButton(
                         onClick = {
@@ -1453,11 +1453,11 @@ private fun permissionAccess(context: Context, permission: String): PermissionAc
     }
 }
 
-private fun featureAllowsPermission(context: Context, permission: String): Boolean = when {
-    permission == Manifest.permission.BLUETOOTH_CONNECT ->
+private fun featureAllowsPermission(context: Context, permission: String): Boolean = when (permission) {
+    Manifest.permission.BLUETOOTH_CONNECT ->
         isFeatureEnabled(context, FeatureToggle.BLUETOOTH)
 
-    permission == Manifest.permission.ACCESS_LOCAL_NETWORK ->
+    Manifest.permission.ACCESS_LOCAL_NETWORK ->
         isFeatureEnabled(context, FeatureToggle.LOCAL_NETWORK)
 
     else -> true
@@ -1520,10 +1520,8 @@ private fun PermissionButton(
 
         else -> syncGranted ?: usageStatsGranted ?: false
     }
-    val canRequest = !granted && when (access) {
-        PermissionAccess.RUNTIME, PermissionAccess.SPECIAL -> true
-        PermissionAccess.AUTOMATIC, PermissionAccess.UNAVAILABLE -> false
-    }
+    val canRequest = !granted &&
+            (access == PermissionAccess.RUNTIME || access == PermissionAccess.SPECIAL)
     val exactAlarmBatteryExempt = remember(permRefreshKey, permission) {
         permission == Manifest.permission.SCHEDULE_EXACT_ALARM &&
             ExactAlarms.isExemptFromBatteryOptimizations(context)
@@ -2031,7 +2029,7 @@ fun PermissionInfoScreen(onboarding: Boolean = false, onClose: (() -> Unit)? = n
                 val entriesForAccess = permissionEntries.filter { it.second == access }
                 if (entriesForAccess.isNotEmpty()) {
                     LandingSectionLabel(sectionLabel(access))
-                    entriesForAccess.forEach { (permission, _) ->
+                    entriesForAccess.forEach { [permission, _] ->
                         key(permission) {
                             val title = if (permission == NOTIFICATION_LISTENER_PERMISSION) {
                                 notificationListenerLabel
@@ -2433,7 +2431,7 @@ fun SettingsFrame(
     }
     val apiKeyValues = remember {
         mutableStateMapOf<String, String>().apply {
-            apiKeyDefs.forEach { (_, key) -> put(key, prefs.getString(key, "") ?: "") }
+            apiKeyDefs.forEach { [_, key] -> put(key, prefs.getString(key, "") ?: "") }
         }
     }
     var apiKeysExpanded by remember { mutableStateOf(false) }
@@ -2891,8 +2889,7 @@ fun SettingsFrame(
                                                     save()
                                                 }
                                             },
-                                            enabled = if (toggle.gatedByMaster)
-                                                masterEnabled else true,
+                                            enabled = !toggle.gatedByMaster || masterEnabled,
                                             colors = SwitchDefaults.colors(
                                                 checkedThumbColor = Color.White,
                                                 checkedTrackColor = MaterialTheme.colorScheme.primary,
@@ -3387,7 +3384,7 @@ fun SettingsFrame(
                                         ) { v: String -> aiPrefReplies = v }
                                     )
 
-                                    aiServices.forEachIndexed { index, (title, currentVal, setter) ->
+                                    aiServices.forEachIndexed { index, [title, currentVal, setter] ->
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
@@ -3539,7 +3536,7 @@ fun SettingsFrame(
                                         .background(Color.White.copy(alpha = 0.05f))
                                         .padding(horizontal = 20.dp, vertical = 8.dp)
                                 ) {
-                                    apiKeyDefs.forEach { (label, key) ->
+                                    apiKeyDefs.forEach { [label, key] ->
                                         OutlinedTextField(
                                             value = apiKeyValues[key] ?: "",
                                             onValueChange = { v ->

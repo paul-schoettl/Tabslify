@@ -132,7 +132,7 @@ class PushUpSignalExtractor {
         var sceneChanged = false
         if (torsoLength > 1e-4f && lastTorsoLength > 1e-4f) {
             val ratio = torsoLength / lastTorsoLength
-            if (ratio < SCENE_RATIO_MIN || ratio > SCENE_RATIO_MAX) sceneChanged = true
+            if (ratio !in SCENE_RATIO_MIN..SCENE_RATIO_MAX) sceneChanged = true
         }
         if (shoulderMid != null && !lastShoulderX.isNaN() && !lastShoulderY.isNaN()) {
             if (distance2D(shoulderMid, Pair(lastShoulderX, lastShoulderY), aspect) > SCENE_JUMP) {

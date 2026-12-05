@@ -61,8 +61,8 @@ object GitHubReleaseChecker {
         compareVersions(candidate, current) > 0
 
     private fun compareVersions(left: String, right: String): Int {
-        val (leftCore, leftPre) = splitVersion(left)
-        val (rightCore, rightPre) = splitVersion(right)
+        val [leftCore, leftPre] = splitVersion(left)
+        val [rightCore, rightPre] = splitVersion(right)
         val core = compareTokens(leftCore, rightCore)
         if (core != 0) return core
         if (leftPre == null && rightPre == null) return 0

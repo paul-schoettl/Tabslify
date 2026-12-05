@@ -1,7 +1,7 @@
 package com.tabslify.core.functions
 
-import com.tabslify.core.logging.Log
 import com.tabslify.core.activities.Tabslify.Companion.serviceScope
+import com.tabslify.core.logging.Log
 import com.tabslify.core.objects.Config
 import io.github.jan.supabase.postgrest.from
 import kotlinx.coroutines.delay

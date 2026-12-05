@@ -16,12 +16,14 @@ class CommandCodeUsageWidget : AppWidgetProvider() {
         if (!prvt()) return
         val app = context.applicationContext
         runCatching { LampWidgetSync.start(app) }
+            .onFailure { Log.w(TAG, "Lampen-Synchronisierung konnte nicht gestartet werden", it) }
         CommandCodeWidgetRenderer.pushCurrent(app)
         CommandCodeWidgetRefreshWorker.enqueue(app)
     }
 
     override fun onDisabled(context: Context) {
         runCatching { LampWidgetSync.stop(context.applicationContext) }
+            .onFailure { Log.w(TAG, "Lampen-Synchronisierung konnte nicht beendet werden", it) }
         super.onDisabled(context)
     }
 

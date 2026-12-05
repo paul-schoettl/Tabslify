@@ -6,8 +6,8 @@ import android.content.Context
 import android.content.Intent
 import android.os.PowerManager
 import android.provider.Settings
-import com.tabslify.core.logging.Log
 import androidx.core.net.toUri
+import com.tabslify.core.logging.Log
 
 object ExactAlarms {
     const val MIN_WINDOW_MS = 10 * 60_000L

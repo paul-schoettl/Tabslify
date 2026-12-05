@@ -27,7 +27,7 @@ object RideSessionAdapter {
         val sessions = mutableListOf<WorkoutSession>()
         for (offset in 0 until days) {
             val day = today.minusDays(offset.toLong())
-            val (dayStart, dayEnd) = dayBounds(day)
+            val [dayStart, dayEnd] = dayBounds(day)
             repo.finishedBetween(dayStart, dayEnd).forEach { ride ->
                 toSession(ride, calorieFactor)?.let { sessions += it }
             }
@@ -42,12 +42,8 @@ object RideSessionAdapter {
         if (recorded.isEmpty()) return passive
         return passive.filter { session ->
             val cycling = session.entries.any { it.exerciseId == EXERCISE_ID_CYCLING }
-            if (!cycling) {
-                true
-            } else {
-                recorded.none { ride ->
-                    ride.dateStartMs < session.dateEndMs && session.dateStartMs < ride.dateEndMs
-                }
+            !cycling || recorded.none { ride ->
+                ride.dateStartMs < session.dateEndMs && session.dateStartMs < ride.dateEndMs
             }
         }
     }

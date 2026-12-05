@@ -3,25 +3,25 @@ package com.tabslify.quiethoursnotificationhelper
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.util.Base64
-import com.tabslify.core.logging.Log
 import com.google.firebase.Firebase
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.GenerativeBackend
 import com.google.firebase.ai.type.RequestTimeoutException
 import com.google.firebase.ai.type.ServerException
 import com.google.firebase.ai.type.content
+import com.tabslify.core.logging.Log
 import com.tabslify.core.objects.Config
 import com.tabslify.core.objects.Config.DEF_GEMINI
 import com.tabslify.tabs.aitab.ChatMessage
 import io.github.jan.supabase.auth.auth
-import java.net.HttpURLConnection
-import java.net.SocketException
-import java.net.SocketTimeoutException
-import java.net.URL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.SocketException
+import java.net.SocketTimeoutException
+import java.net.URL
 
 enum class AiProvider {
     GEMINI, NVIDIA, OPENROUTER, COMMANDCODE
@@ -168,7 +168,7 @@ private suspend fun sendGeminiRequest(
     val promptText = buildGeminiPrompt(history, userMessage)
     val bmp = pic?.let { Base64.decode(it, Base64.NO_WRAP) }
         ?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
-    val (audioBytes, audioMimeType) = if (audioUri != null && ctx != null) {
+    val [audioBytes, audioMimeType] = if (audioUri != null && ctx != null) {
         val mimeType = ctx.contentResolver.getType(audioUri) ?: "audio/mp3"
         val bytes = ctx.contentResolver.openInputStream(audioUri)?.use { input ->
             val output = java.io.ByteArrayOutputStream()
@@ -340,7 +340,7 @@ private suspend fun sendChatCompletionsMessage(
                 requestMethod = "POST"
                 setRequestProperty("Authorization", "Bearer ${directApiKey.orEmpty()}")
                 setRequestProperty("Content-Type", "application/json")
-                directHeaders.forEach { (name, value) -> setRequestProperty(name, value) }
+                directHeaders.forEach { [name, value] -> setRequestProperty(name, value) }
                 if (onToken != null) setRequestProperty("Accept", "text/event-stream")
                 connectTimeout = 15_000
                 readTimeout = directTimeoutMs
@@ -411,9 +411,7 @@ private suspend fun sendChatCompletionsMessage(
                     .getJSONArray("choices").getJSONObject(0)
                     .getJSONObject("message")
                 val inhalt = nachricht.optString("content", "").trim()
-                if (inhalt.isNotEmpty()) {
-                    inhalt
-                } else {
+                inhalt.ifEmpty {
                     nachricht.optString("reasoning_content", "").trim()
                         .ifBlank { "Response was 200 OK but empty." }
                 }

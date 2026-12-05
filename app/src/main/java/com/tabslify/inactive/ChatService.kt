@@ -13,10 +13,10 @@ import android.content.pm.ServiceInfo
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
-import com.tabslify.core.logging.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.RemoteInput
 import androidx.core.content.edit
+import com.tabslify.core.logging.Log
 import com.tabslify.core.objects.Config
 import com.tabslify.core.objects.tNotify
 import io.github.jan.supabase.postgrest.from

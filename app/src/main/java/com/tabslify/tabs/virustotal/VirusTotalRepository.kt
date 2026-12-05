@@ -35,7 +35,7 @@ class VirusTotalRepository(private val context: Context) {
 
     suspend fun lookupHash(hash: String): VirusTotalState = withContext(Dispatchers.IO) {
         try {
-            val (code, text) = proxy(
+            val [code, text] = proxy(
                 JSONObject().put("op", "file_report").put("id", hash)
             )
             if (code != 200 || text == null) {

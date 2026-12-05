@@ -24,7 +24,6 @@ object LampWidgetSync {
     private const val TAG = "LampWidget"
     private const val CHANNEL_NAME = "lamp_state_widget"
     private const val NETWORK_DEBOUNCE_MS = 3_000L
-    private val RECONCILE_DELAYS_MS = listOf(4_000L, 12_000L, 30_000L)
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -49,6 +48,7 @@ object LampWidgetSync {
         val app = context.applicationContext
         scope.launch {
             runCatching { HandyLampClient.reportExplicitState(app, false, source) }
+                .onFailure { Log.w(TAG, "Lampenstatus konnte nicht gemeldet werden: ${it.message}") }
             updateIcon(app)
         }
     }
@@ -64,7 +64,7 @@ object LampWidgetSync {
                 val manager = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
                 manager?.unregisterNetworkCallback(callback)
             }
-        }
+        }.onFailure { Log.w(TAG, "Netzwerk-Observer konnte nicht beendet werden: ${it.message}") }
         networkCallback = null
         realtimeJob?.cancel()
         realtimeJob = null

@@ -1,3 +1,5 @@
+@file:Suppress("DestructingShortFormNameMismatch")
+
 package com.tabslify.tabs.virustotal
 
 import android.content.Context

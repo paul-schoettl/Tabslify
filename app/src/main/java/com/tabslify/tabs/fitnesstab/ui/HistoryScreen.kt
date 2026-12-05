@@ -39,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -61,14 +62,13 @@ import com.tabslify.tabs.fitnesstab.data.DayStats
 import com.tabslify.tabs.fitnesstab.data.EXERCISE_ID_CYCLING
 import com.tabslify.tabs.fitnesstab.data.ExerciseRepository
 import com.tabslify.tabs.fitnesstab.data.ExploreActivityBridge
-import com.tabslify.tabs.ridetracking.data.RideSessionAdapter
 import com.tabslify.tabs.fitnesstab.data.MuscleGroup
 import com.tabslify.tabs.fitnesstab.data.WorkoutSession
+import com.tabslify.tabs.ridetracking.data.RideSessionAdapter
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
-import androidx.compose.ui.platform.LocalLocale
 
 private val AccentGreen = SuccessGreen
 private val AccentBlue = Color(0xFF5C8CFF)
@@ -226,7 +226,7 @@ private fun SessionsList(
     val dayKeyFmt = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US) }
     val grouped: Map<String, List<WorkoutSession>> = remember(sessions) {
         sessions.groupBy { dayKeyFmt.format(Date(it.dateStartMs)) }
-            .mapValues { (_, v) -> v.sortedByDescending { s -> s.dateStartMs } }
+            .mapValues { [_, v] -> v.sortedByDescending { s -> s.dateStartMs } }
             .toSortedMap(Comparator.reverseOrder())
     }
 
@@ -234,7 +234,7 @@ private fun SessionsList(
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        grouped.forEach { (dayKey, daySessions) ->
+        grouped.forEach { [dayKey, daySessions] ->
             val minutes = daySessions.sumOf { ((it.dateEndMs - it.dateStartMs) / 60_000L).toInt() }
             val kcal = daySessions.sumOf { it.totalCalories.toDouble() }.toFloat()
             val displayDate = runCatching {

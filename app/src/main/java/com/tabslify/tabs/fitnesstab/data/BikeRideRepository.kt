@@ -36,7 +36,7 @@ object BikeRideRepository {
 
         for (offset in 0 until days) {
             val day = today.minusDays(offset.toLong())
-            val (dayStart, dayEnd) = dayBounds(day)
+            val [dayStart, dayEnd] = dayBounds(day)
             val points = repo.pointsForDay(dayStart, dayEnd)
             val segments = if (points.isNotEmpty()) {
                 ExploreSegmentBuilder.build(points).first

@@ -76,7 +76,7 @@ class StudyPlanViewModel(application: Application) : AndroidViewModel(applicatio
         _state.value = _state.value.copy(loading = true, error = null)
         viewModelScope.launch {
             try {
-                val response = StudyRepository.loadLatestSnapshot(getApplication())
+                val response = StudyRepository.loadLatestSnapshot()
                 if (response == null) {
                     _state.value = _state.value.copy(
                         loading = false,
@@ -226,16 +226,6 @@ class StudyPlanViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             StudyRepository.markAssignmentDone(assignmentId)
         }
-    }
-
-    fun setSnapshot(response: StudyPlanResponse) {
-        if (!prvt()) return
-        StudyRepository.saveSnapshot(getApplication(), response)
-        apply(response, offline = false)
-    }
-
-    fun clearError() {
-        _state.value = _state.value.copy(error = null)
     }
 
     private fun apply(response: StudyPlanResponse, offline: Boolean) {

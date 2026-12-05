@@ -90,6 +90,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.edit
 import androidx.core.graphics.scale
+import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.size.Precision
@@ -104,6 +105,10 @@ import com.tabslify.core.objects.prvt
 import com.tabslify.core.ui.AccentViolet
 import com.tabslify.core.ui.AlertDialogTabslify
 import com.tabslify.core.ui.BgSurface
+import com.tabslify.core.ui.ErrorRed
+import com.tabslify.core.ui.ErrorSoft
+import com.tabslify.core.ui.SharedViewModel
+import com.tabslify.core.ui.SuccessGreen
 import com.tabslify.core.ui.TextPrimary
 import com.tabslify.core.ui.TextSecondary
 import com.tabslify.core.ui.TextTertiary
@@ -118,13 +123,8 @@ import io.github.jan.supabase.storage.storage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import androidx.lifecycle.viewmodel.compose.viewModel
-import com.tabslify.core.ui.SharedViewModel
 import java.io.ByteArrayOutputStream
 import kotlin.time.Duration.Companion.minutes
-import com.tabslify.core.ui.ErrorRed
-import com.tabslify.core.ui.ErrorSoft
-import com.tabslify.core.ui.SuccessGreen
 
 data class MaterialUploadState(
     val fileName: String,
@@ -308,14 +308,14 @@ fun MaterialienScreen(
         }
     }
 
-    val backAction = rememberUpdatedState<() -> Unit>({
+    val backAction = rememberUpdatedState {
         when {
             showFullscreenSummary -> showFullscreenSummary = false
             selectedFile != null -> selectedFile = null
             selectedSubject != null -> selectedSubject = null
             else -> onBack()
         }
-    })
+    }
     LaunchedEffect(registerBack) {
         registerBack?.invoke(true) { backAction.value() }
     }
@@ -349,7 +349,7 @@ fun MaterialienScreen(
                     val rawBytes =
                         context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
                             ?: throw Exception(dateiNichtLesbar)
-                    val (uploadBytes, uploadName) = compressToJpgIfImage(rawBytes, state.fileName)
+                    val [uploadBytes, uploadName] = compressToJpgIfImage(rawBytes, state.fileName)
                     val path = "$selectedSubject/$uploadName"
                     Config.client.storage.from("school").upload(path, uploadBytes) { upsert = true }
 
@@ -384,12 +384,15 @@ fun MaterialienScreen(
         if (!forceRefresh) {
             val cachedOcr = prefs.getString("${cacheKeyBase}_ocr", null)
             if (!cachedOcr.isNullOrBlank()) {
-                ocrStates = ocrStates + (fileKey to OcrState(cachedOcr, false, true))
+                ocrStates = ocrStates + (fileKey to OcrState(cachedOcr,
+                    loading = false,
+                    started = true
+                ))
                 return cachedOcr
             }
         }
 
-        ocrStates = ocrStates + (fileKey to OcrState(current?.text, true, true))
+        ocrStates = ocrStates + (fileKey to OcrState(current?.text, loading = true, started = true))
         return try {
             val localUri = resolveFileUrl(context, subject, fileName)
                 ?: throw Exception(dateiNichtErreichbar)
@@ -438,11 +441,11 @@ fun MaterialienScreen(
             ) ?: throw Exception(ocrFehlgeschlagen)
 
             prefs.edit { putString("${cacheKeyBase}_ocr", rawText) }
-            ocrStates = ocrStates + (fileKey to OcrState(rawText, false, true))
+            ocrStates = ocrStates + (fileKey to OcrState(rawText, loading = false, started = true))
             rawText
         } catch (e: Exception) {
             errorMsg = e.localizedMessage
-            ocrStates = ocrStates + (fileKey to OcrState(null, false, true))
+            ocrStates = ocrStates + (fileKey to OcrState(null, loading = false, started = true))
             null
         }
     }
@@ -1577,7 +1580,7 @@ private fun compressToJpgIfImage(
     try {
         scaled.compress(Bitmap.CompressFormat.JPEG, quality, out)
     } finally {
-        if (scaled !== bitmap) runCatching { scaled.recycle() }
+        if (scaled !== bitmap) scaled.recycle()
         bitmap.recycle()
     }
 

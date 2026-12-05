@@ -1,6 +1,5 @@
 package com.tabslify.tabs.mediaplayer.song_downloader_backend.ui
 
-import android.R
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -11,6 +10,7 @@ import android.provider.MediaStore
 import androidx.core.app.NotificationCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.tabslify.core.logging.Log
 import com.tabslify.core.objects.tNotify
 import com.tabslify.services.MediaPlayerService
 import com.tabslify.tabs.mediaplayer.song_downloader_backend.domain.DownloadRepository
@@ -32,6 +32,7 @@ class DownloadViewModel(
 
     override fun onCleared() {
         runCatching { httpClient?.close() }
+            .onFailure { Log.w(TAG, "HTTP-Client konnte nicht geschlossen werden", it) }
     }
 
     private val _downloadState = MutableStateFlow<DownloadState>(DownloadState.Idle)
@@ -66,6 +67,7 @@ class DownloadViewModel(
     }
 
     companion object {
+        private const val TAG = "DownloadViewModel"
         const val DOWNLOAD_CHANNEL_ID = "song_download_channel"
     }
 
@@ -83,7 +85,7 @@ class DownloadViewModel(
         )
 
         val notification = NotificationCompat.Builder(appContext, DOWNLOAD_CHANNEL_ID)
-            .setSmallIcon(R.drawable.stat_sys_download_done)
+            .setSmallIcon(android.R.drawable.stat_sys_download_done)
             .setContentTitle("✓ Song heruntergeladen")
             .setContentText(state.note?.let { "${state.artist} – ${state.title}\n$it" }
                 ?: "${state.artist} – ${state.title}")

@@ -20,6 +20,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.math.roundToLong
 
 data class OneAndOneSnapshot(
     val usedGb: Double,
@@ -34,7 +35,7 @@ data class OneAndOneSnapshot(
         get() {
             val pace = pacePct ?: return null
             val paceGb = capGb * pace / 100.0
-            return Math.round((usedGb - paceGb) * 1024.0)
+            return ((usedGb - paceGb) * 1024.0).roundToLong()
         }
 }
 
@@ -42,7 +43,7 @@ object OneAndOnePace {
 
     fun pacePercent(nowMs: Long, resetDay: Int?): Double? {
         val day = resetDay ?: return null
-        if (day < 1 || day > 31) return null
+        if (day !in 1..31) return null
         val calendar = java.util.Calendar.getInstance().apply {
             timeInMillis = nowMs
             set(java.util.Calendar.DAY_OF_MONTH, 1)
@@ -116,7 +117,7 @@ object PcUsageClient {
         runCatching {
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .edit { putString(KEY_PC_HOST, host) }
-        }
+        }.onFailure { Log.w(TAG, "PC-Host konnte nicht gespeichert werden: ${it.message}") }
     }
 
     fun fetchAccounts(context: Context): List<String>? {
@@ -301,7 +302,7 @@ object PcUsageClient {
                 }
             }
         }
-        val preferred = candidates.firstOrNull { (name, _) ->
+        val preferred = candidates.firstOrNull { [name, _] ->
             name.startsWith("wlan") || name.startsWith("eth")
         }
         return (preferred ?: candidates.firstOrNull())?.second
@@ -309,8 +310,7 @@ object PcUsageClient {
 
     private fun isPrivateIpv4(host: String): Boolean {
         val octets = host.split('.').mapNotNull { it.toIntOrNull() }
-        if (octets.size != 4) return false
-        return when {
+        return octets.size == 4 && when {
             octets[0] == 192 && octets[1] == 168 -> true
             octets[0] == 10 -> true
             octets[0] == 172 && octets[1] in 16..31 -> true

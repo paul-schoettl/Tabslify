@@ -23,6 +23,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
@@ -49,6 +52,8 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -89,6 +94,7 @@ import com.tabslify.tabs.fitnesstab.data.Equipment
 import com.tabslify.tabs.fitnesstab.data.ExerciseRepository
 import com.tabslify.tabs.fitnesstab.data.MuscleGroup
 import com.tabslify.tabs.fitnesstab.data.TrackingType
+import kotlinx.coroutines.flow.drop
 import kotlin.math.roundToInt
 
 private val AccentGreen = SuccessGreen
@@ -925,10 +931,22 @@ private fun CompactSetField(
     keyboardType: KeyboardType
 ) {
     var focused by remember { mutableStateOf(false) }
+    val textFieldState = rememberTextFieldState(value)
+    val currentOnValueChange = rememberUpdatedState(onValueChange)
+    LaunchedEffect(value) {
+        if (textFieldState.text.toString() != value) {
+            textFieldState.setTextAndPlaceCursorAtEnd(value)
+        }
+    }
+    LaunchedEffect(textFieldState) {
+        snapshotFlow { textFieldState.text.toString() }
+            .drop(1)
+            .collect { currentOnValueChange.value(it) }
+    }
+    val currentText = textFieldState.text.toString()
     BasicTextField(
-        value = value,
-        onValueChange = onValueChange,
-        singleLine = true,
+        state = textFieldState,
+        lineLimits = TextFieldLineLimits.SingleLine,
         keyboardOptions = KeyboardOptions(
             keyboardType = keyboardType,
             imeAction = ImeAction.Done
@@ -951,12 +969,12 @@ private fun CompactSetField(
             )
             .onFocusChanged { focused = it.isFocused }
             .padding(horizontal = 6.dp),
-        decorationBox = { innerTextField ->
+        decorator = { innerTextField ->
             Box(
                 Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center
             ) {
-                if (value.isEmpty()) {
+                if (currentText.isEmpty()) {
                     Text(
                         placeholder,
                         color = TextTertiary,

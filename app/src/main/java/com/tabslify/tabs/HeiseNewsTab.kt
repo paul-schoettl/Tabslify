@@ -1,7 +1,5 @@
 package com.tabslify.tabs
 
-import com.tabslify.core.logging.Log
-
 import android.content.Context
 import android.content.Intent
 import android.graphics.Paint
@@ -97,8 +95,15 @@ import com.mikepenz.markdown.m3.markdownColor
 import com.mikepenz.markdown.m3.markdownTypography
 import com.tabslify.R
 import com.tabslify.core.TabNavigationViewModel
+import com.tabslify.core.logging.Log
 import com.tabslify.core.objects.Config
 import com.tabslify.core.objects.prvt
+import com.tabslify.core.ui.Accent
+import com.tabslify.core.ui.BgCard
+import com.tabslify.core.ui.BgDeep
+import com.tabslify.core.ui.BgSurface
+import com.tabslify.core.ui.Border
+import com.tabslify.core.ui.TextTertiary
 import com.tabslify.quiethoursnotificationhelper.AiProvider
 import com.tabslify.quiethoursnotificationhelper.AiTarget
 import com.tabslify.quiethoursnotificationhelper.OPENROUTER_DEFAULT_MODEL
@@ -126,12 +131,6 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.time.Instant
 import java.time.LocalDateTime
-import com.tabslify.core.ui.Accent
-import com.tabslify.core.ui.BgCard
-import com.tabslify.core.ui.BgDeep
-import com.tabslify.core.ui.BgSurface
-import com.tabslify.core.ui.Border
-import com.tabslify.core.ui.TextTertiary
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -272,7 +271,7 @@ private fun DottedMarkdownText(
                 rawLine.trimStart().removePrefix("* ").removePrefix("- ")
             } else rawLine
 
-            val (annotated, links) = parseInlineMarkdown(lineText)
+            val [annotated, links] = parseInlineMarkdown(lineText)
 
             var layoutResult by remember(annotated) {
                 mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null)
@@ -571,7 +570,7 @@ fun HeiseNewsTabContent(
             errorMessage = null
             try {
                 if (!forceRefresh) {
-                    val (cachedArticles, timestamp) = loadArticlesFromPrefs(context)
+                    val [cachedArticles, timestamp] = loadArticlesFromPrefs(context)
                     val isCacheValid = (System.currentTimeMillis() - timestamp) < CACHE_VALIDITY_MS
                     if (cachedArticles.isNotEmpty() && isCacheValid) {
                         articles = cachedArticles
@@ -585,7 +584,7 @@ fun HeiseNewsTabContent(
                 saveArticlesToPrefs(context, freshArticles)
             } catch (e: Exception) {
                 errorMessage = e.message ?: unbekannterFehlerMsg
-                val (cachedArticles, _) = loadArticlesFromPrefs(context)
+                val [cachedArticles, _] = loadArticlesFromPrefs(context)
                 if (cachedArticles.isNotEmpty()) {
                     articles = cachedArticles
                 }
@@ -943,7 +942,7 @@ private fun HeiseArticleDetail(
 
     val isAiBusy = isSummarizing || isAsking
     val realUriHandler = LocalUriHandler.current
-    val (displaySummary, termQuestions) = remember(summary) {
+    val [displaySummary, termQuestions] = remember(summary) {
         summary?.let { preprocessSummaryMarkup(it) } ?: ("" to emptyList())
     }
     val summaryUriHandler = remember(termQuestions, onTermQuestionClick) {
@@ -2024,14 +2023,14 @@ private fun extractImageUrl(content: String): String? = Regex(
 private fun parseFeedInstant(value: String): Instant? {
     val trimmed = value.trim()
     if (trimmed.isBlank()) return null
-    runCatching { return Instant.parse(trimmed) }
+    runCatching { Instant.parse(trimmed) }.getOrNull()?.let { return it }
     runCatching {
-        return OffsetDateTime.parse(trimmed, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant()
-    }
-    runCatching { return OffsetDateTime.parse(trimmed).toInstant() }
+        OffsetDateTime.parse(trimmed, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant()
+    }.getOrNull()?.let { return it }
+    runCatching { OffsetDateTime.parse(trimmed).toInstant() }.getOrNull()?.let { return it }
     runCatching {
-        return LocalDateTime.parse(trimmed).atZone(ZoneId.systemDefault()).toInstant()
-    }
+        LocalDateTime.parse(trimmed).atZone(ZoneId.systemDefault()).toInstant()
+    }.getOrNull()?.let { return it }
     return null
 }
 

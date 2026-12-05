@@ -6,12 +6,13 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.util.TypedValue
-import com.tabslify.core.logging.Log
 import android.view.View
 import android.widget.RemoteViews
-import com.tabslify.R
 import androidx.core.content.edit
+import com.tabslify.R
+import com.tabslify.core.logging.Log
 import java.util.Locale
+import kotlin.math.abs
 
 object CommandCodeWidgetRenderer {
 
@@ -149,17 +150,17 @@ object CommandCodeWidgetRenderer {
         views.setInt(RING_IDS[index], "setAlpha", if (ring.state == RingState.STALE) PENDING_ALPHA else NORMAL_ALPHA)
     }
 
-    private fun centerText(ring: UsageRing): Pair<String, Float>? {
+    private fun centerText(ring: UsageRing): Pair<String, Float> {
         val deltaMb = ring.paceDeltaMb
         if (deltaMb != null) {
             val sign = if (deltaMb >= 0) "+" else "-"
-            val size = if (Math.abs(deltaMb) >= 1000) 8f else 9f
-            return "$sign${Math.abs(deltaMb)} MB" to size
+            val size = if (abs(deltaMb) >= 1000) 8f else 9f
+            return "$sign${abs(deltaMb)} MB" to size
         }
         val pace = ring.pacePct ?: return String.format(Locale.GERMAN, "%.2f%%", ring.pct) to 9f
         val delta = ring.pct - pace
         val sign = if (delta >= 0) "+" else "−"
-        val text = "$sign${String.format(Locale.GERMAN, "%.2f", Math.abs(delta))}%"
+        val text = "$sign${String.format(Locale.GERMAN, "%.2f", abs(delta))}%"
         return text to if (text.length >= 7) 8f else 9f
     }
 
@@ -196,7 +197,7 @@ object CommandCodeWidgetRenderer {
                     Locale.GERMAN,
                     "%s%.2f",
                     if (pctDelta >= 0) "+" else "−",
-                    Math.abs(pctDelta)
+                    abs(pctDelta)
                 )
                 return context.getString(R.string.usage_ring_description_pace, ring.label, text)
             }
@@ -300,7 +301,8 @@ object CommandCodeWidgetRenderer {
         )
 
     fun logRender(snapshot: UsageRingSnapshot?, cached: Boolean) {
-        val summary = snapshot?.rings?.joinToString { "${it.label}=${it.state}/${"%.1f".format(java.util.Locale.US, it.pct)}" }
+        val summary = snapshot?.rings?.joinToString { "${it.label}=${it.state}/${"%.1f".format(
+            Locale.US, it.pct)}" }
         Log.d(TAG, "Render: Ringe=[${summary.orEmpty()}] cache=$cached")
     }
 }

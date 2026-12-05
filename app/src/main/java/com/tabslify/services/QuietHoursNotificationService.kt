@@ -3,8 +3,8 @@ package com.tabslify.services
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
-import android.app.Application
 import android.app.AlarmManager
+import android.app.Application
 import android.app.DownloadManager
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -30,7 +30,6 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
-import com.tabslify.core.logging.Log
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -95,6 +94,7 @@ import com.tabslify.core.functions.errorInsert
 import com.tabslify.core.functions.podcastDestDir
 import com.tabslify.core.functions.runPodcastCheck
 import com.tabslify.core.functions.showSimpleNotificationExtern
+import com.tabslify.core.logging.Log
 import com.tabslify.core.objects.Config
 import com.tabslify.core.objects.Config.DEL_GAL_CONF
 import com.tabslify.core.objects.Config.cms
@@ -105,6 +105,7 @@ import com.tabslify.core.ui.getDeviceName
 import com.tabslify.quiethoursnotificationhelper.CleanupWorker
 import com.tabslify.quiethoursnotificationhelper.DailyDigestScheduler
 import com.tabslify.quiethoursnotificationhelper.GalleryImage
+import com.tabslify.quiethoursnotificationhelper.QhnsWatchdogReceiver
 import com.tabslify.quiethoursnotificationhelper.checkQuietHours
 import com.tabslify.quiethoursnotificationhelper.commandReceiver
 import com.tabslify.quiethoursnotificationhelper.createNotification
@@ -119,7 +120,6 @@ import com.tabslify.quiethoursnotificationhelper.notificationDismissReceiver
 import com.tabslify.quiethoursnotificationhelper.playLatestVoiceNote
 import com.tabslify.quiethoursnotificationhelper.playNextVoiceNote
 import com.tabslify.quiethoursnotificationhelper.playPreviousVoiceNote
-import com.tabslify.quiethoursnotificationhelper.QhnsWatchdogReceiver
 import com.tabslify.quiethoursnotificationhelper.restoreSyncIfNeeded
 import com.tabslify.quiethoursnotificationhelper.scheduleNextCheck
 import com.tabslify.quiethoursnotificationhelper.showDeleteConfirmation
@@ -134,8 +134,8 @@ import com.tabslify.quiethoursnotificationhelper.syncTodosWithLaptop
 import com.tabslify.quiethoursnotificationhelper.timeChangeReceiver
 import com.tabslify.quiethoursnotificationhelper.updateSingleSenderNotification
 import com.tabslify.tabs.audiorecordertab.AudioForegroundService
-import com.tabslify.widget.CommandCodeUsageWidget
 import com.tabslify.tabs.exploretab.ExploreLocationTracker
+import com.tabslify.widget.CommandCodeUsageWidget
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -384,8 +384,12 @@ class QuietHoursNotificationService : Service() {
                     addAction(Intent.ACTION_SCREEN_ON)
                     addAction(Intent.ACTION_SCREEN_OFF)
                 }
-                runCatching { context.registerReceiver(receiver, filter, RECEIVER_NOT_EXPORTED) }
-                widgetScreenReceiver = receiver
+                try {
+                    context.registerReceiver(receiver, filter, RECEIVER_NOT_EXPORTED)
+                    widgetScreenReceiver = receiver
+                } catch (e: Exception) {
+                    Log.e("QuietHoursService", "Screen-Receiver konnte nicht registriert werden", e)
+                }
             }
             if (widgetPowerReceiver == null) {
                 val receiver = object : BroadcastReceiver() {
@@ -401,8 +405,12 @@ class QuietHoursNotificationService : Service() {
                     addAction(Intent.ACTION_POWER_CONNECTED)
                     addAction(Intent.ACTION_POWER_DISCONNECTED)
                 }
-                runCatching { context.registerReceiver(receiver, filter, RECEIVER_NOT_EXPORTED) }
-                widgetPowerReceiver = receiver
+                try {
+                    context.registerReceiver(receiver, filter, RECEIVER_NOT_EXPORTED)
+                    widgetPowerReceiver = receiver
+                } catch (e: Exception) {
+                    Log.e("QuietHoursService", "Power-Receiver konnte nicht registriert werden", e)
+                }
             }
             val power = context.getSystemService(POWER_SERVICE) as? PowerManager
             if (power != null && !power.isInteractive) {
@@ -414,21 +422,43 @@ class QuietHoursNotificationService : Service() {
             if (!prvt()) return
             val app = context.applicationContext as Application
             widgetRefreshContext = app
-            runCatching { registerWidgetReceivers(app) }
-            runCatching { com.tabslify.widget.LampWidgetSync.start(app) }
+            try {
+                registerWidgetReceivers(app)
+            } catch (e: Exception) {
+                Log.e("QuietHoursService", "Widget-Receiver konnten nicht registriert werden", e)
+            }
+            try {
+                com.tabslify.widget.LampWidgetSync.start(app)
+            } catch (e: Exception) {
+                Log.e("QuietHoursService", "Widget-Aktualisierung konnte nicht gestartet werden", e)
+            }
             handler.removeCallbacks(widgetRefreshRunnable)
             handler.post(widgetRefreshRunnable)
         }
 
         fun stopWidgetRefresh() {
-            widgetRefreshContext?.let { runCatching { com.tabslify.widget.LampWidgetSync.stop(it) } }
+            widgetRefreshContext?.let {
+                try {
+                    com.tabslify.widget.LampWidgetSync.stop(it)
+                } catch (e: Exception) {
+                    Log.e("QuietHoursService", "Widget-Aktualisierung konnte nicht gestoppt werden", e)
+                }
+            }
             handler.removeCallbacks(widgetRefreshRunnable)
             widgetRefreshContext?.let { ctx ->
                 widgetScreenReceiver?.let { receiver ->
-                    runCatching { ctx.unregisterReceiver(receiver) }
+                    try {
+                        ctx.unregisterReceiver(receiver)
+                    } catch (e: Exception) {
+                        Log.e("QuietHoursService", "Screen-Receiver konnte nicht abgemeldet werden", e)
+                    }
                 }
                 widgetPowerReceiver?.let { receiver ->
-                    runCatching { ctx.unregisterReceiver(receiver) }
+                    try {
+                        ctx.unregisterReceiver(receiver)
+                    } catch (e: Exception) {
+                        Log.e("QuietHoursService", "Power-Receiver konnte nicht abgemeldet werden", e)
+                    }
                 }
             }
             widgetScreenReceiver = null
@@ -445,13 +475,13 @@ class QuietHoursNotificationService : Service() {
         const val WATCHDOG_INTERVAL_MS = 15 * 60 * 1000L
 
         fun isEnabled(context: Context): Boolean {
-            val prefs = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+            val prefs = context.getSharedPreferences("app_prefs", MODE_PRIVATE)
             return prefs.getBoolean("services_master", true) &&
                     prefs.getBoolean("service_qhns", true)
         }
 
         private fun clearLegacyRepostState(context: Context) {
-            val prefs = context.getSharedPreferences("quiet_hours_prefs", Context.MODE_PRIVATE)
+            val prefs = context.getSharedPreferences("quiet_hours_prefs", MODE_PRIVATE)
             if (prefs.getBoolean(KEY_MONITOR_LEGACY_CLEANED, false)) return
             prefs.edit {
                 remove(KEY_MONITOR_LEGACY_HIDDEN_UNTIL)
@@ -502,7 +532,7 @@ class QuietHoursNotificationService : Service() {
 
         fun scheduleWatchdog(context: Context) {
             val app = context.applicationContext
-            val alarmManager = app.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            val alarmManager = app.getSystemService(ALARM_SERVICE) as AlarmManager
             val pendingIntent = PendingIntent.getBroadcast(
                 app,
                 WATCHDOG_REQUEST_CODE,
@@ -531,7 +561,7 @@ class QuietHoursNotificationService : Service() {
 
         fun cancelWatchdog(context: Context) {
             val app = context.applicationContext
-            val alarmManager = app.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            val alarmManager = app.getSystemService(ALARM_SERVICE) as AlarmManager
             val pendingIntent = PendingIntent.getBroadcast(
                 app,
                 WATCHDOG_REQUEST_CODE,
@@ -544,7 +574,7 @@ class QuietHoursNotificationService : Service() {
 
         private fun scheduleRecoveryAlarm(context: Context) {
             val app = context.applicationContext
-            val alarmManager = app.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            val alarmManager = app.getSystemService(ALARM_SERVICE) as AlarmManager
             val pendingIntent = PendingIntent.getForegroundService(
                 app,
                 RECOVERY_REQUEST_CODE,

@@ -21,7 +21,6 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PersistableBundle
 import android.provider.Settings
-import com.tabslify.core.logging.Log
 import android.view.Gravity
 import android.view.WindowManager
 import android.widget.Toast
@@ -45,18 +44,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ComposeView
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import com.tabslify.R
 import com.tabslify.core.activities.Tabslify.Companion.appScope
 import com.tabslify.core.activities.Tabslify.Companion.serviceScope
-import com.tabslify.R
 import com.tabslify.core.functions.showSimpleNotificationExtern
+import com.tabslify.core.logging.Log
 import com.tabslify.core.objects.Config
 import com.tabslify.core.objects.Config.SHOWCOMMANDS
 import com.tabslify.core.objects.Config.client
@@ -713,7 +713,13 @@ private fun getAvailableCommands(context: Context): List<Command> {
 
             val windowManager = context.getSystemService(WINDOW_SERVICE) as WindowManager
 
-            testOverlayView?.let { runCatching { windowManager.removeView(it) } }
+            testOverlayView?.let {
+                try {
+                    windowManager.removeView(it)
+                } catch (e: Exception) {
+                    Log.e("QuietHours", "Test-Overlay konnte nicht entfernt werden", e)
+                }
+            }
             testOverlayLifecycle?.onDestroy()
             testOverlayView = null
             testOverlayLifecycle = null
@@ -1548,7 +1554,7 @@ fun executeCommand(commandText: String, context: Context) {
                         MediaAnalyticsManager.getSessions()
                             .filter { it.type == "music" && it.label.lowercase().contains(query) }
                             .groupBy { it.label }
-                            .maxByOrNull { (_, s) -> s.size }
+                            .maxByOrNull { [_, s] -> s.size }
                             ?.key ?: ""
                     )
                     if (sessions.isEmpty()) {
@@ -1563,7 +1569,7 @@ fun executeCommand(commandText: String, context: Context) {
                             .filter { it.type == "music" && it.label.lowercase().contains(query) }
                             .groupBy { it.label }
 
-                        matchedLabels.entries.take(3).forEach { (label, labelSessions) ->
+                        matchedLabels.entries.take(3).forEach { [label, labelSessions] ->
                             val totalMs = labelSessions.sumOf { it.listenedMs }
                             val sessionCount = labelSessions.size
                             val lastPlayedAt = labelSessions.maxOf { it.startedAt }
@@ -1595,7 +1601,7 @@ fun executeCommand(commandText: String, context: Context) {
                             silent = false
                         )
                     } else {
-                        matchedShows.entries.take(3).forEach { (showName, showSessions) ->
+                        matchedShows.entries.take(3).forEach { [showName, showSessions] ->
                             val totalMs = showSessions.sumOf { it.listenedMs }
                             val sessionCount = showSessions.size
                             val lastPlayedAt = showSessions.maxOf { it.startedAt }

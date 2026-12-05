@@ -141,28 +141,6 @@ object LexiconStore {
         return if (legacy.exists()) legacy.readText() else null
     }
 
-    fun loadRawPages(context: Context, importId: String): Map<Int, String> {
-        val dir = importDir(context, importId)
-        if (!dir.exists()) return emptyMap()
-        return (dir.listFiles() ?: emptyArray())
-            .filter { file ->
-                file.isFile &&
-                    (file.name.startsWith(PAGE_FILE_PREFIX) || file.name.startsWith(LEGACY_PAGE_FILE_PREFIX))
-            }
-            .mapNotNull { file ->
-                val number = file.nameWithoutExtension
-                    .removePrefix(PAGE_FILE_PREFIX)
-                    .removePrefix(LEGACY_PAGE_FILE_PREFIX)
-                    .toIntOrNull()
-                number?.let { it to file.readText() }
-            }
-            .toMap()
-    }
-
-    fun deleteImport(context: Context, importId: String) {
-        importDir(context, importId).deleteRecursively()
-    }
-
     fun newImportDir(context: Context): String {
         val id = "import_${System.currentTimeMillis()}"
         importDir(context, id)

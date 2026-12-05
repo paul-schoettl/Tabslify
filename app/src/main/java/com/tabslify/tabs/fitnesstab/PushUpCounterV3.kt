@@ -1,6 +1,5 @@
 package com.tabslify.tabs.fitnesstab
 
-import kotlin.math.abs
 import kotlin.math.max
 
 enum class PushUpRejectionReason {
@@ -252,58 +251,63 @@ class PushUpCounterV3(
             return null
         }
 
-        if (state == State.SEARCHING) {
-            supportedSinceMs = if (supportedSinceMs == 0L) sample.timestampMs else supportedSinceMs
-            if (sample.timestampMs - supportedSinceMs >= 10_000L && !calibrated) {
-                needsTopHint = true
-            }
-            if (smoothHeight < config.minTopHeight) {
-                armingSinceMs = 0L
-                armingValues.clear()
-                issue = PushUpBlockReason.HANDS_NOT_PLANTED
+        val emitted = when (state) {
+            State.SEARCHING -> {
+                supportedSinceMs = if (supportedSinceMs == 0L) sample.timestampMs else supportedSinceMs
+                if (sample.timestampMs - supportedSinceMs >= 10_000L && !calibrated) {
+                    needsTopHint = true
+                }
+                if (smoothHeight < config.minTopHeight) {
+                    armingSinceMs = 0L
+                    armingValues.clear()
+                    issue = PushUpBlockReason.HANDS_NOT_PLANTED
+                    updatePhase()
+                    updateStateName()
+                    return null
+                }
+                if (smoothAngle < config.minTopAngle) {
+                    armingSinceMs = 0L
+                    armingValues.clear()
+                    issue = PushUpBlockReason.EXTEND_ARMS
+                    updatePhase()
+                    updateStateName()
+                    return null
+                }
+                if (armingSinceMs == 0L) armingSinceMs = sample.timestampMs
+                armingValues.add(smoothAngle)
+                topHeightWindow.addLast(sample.timestampMs to sample.heightRatio)
+                trimWindow(topHeightWindow, sample.timestampMs, config.topWindowMs)
+                if (sample.timestampMs - armingSinceMs >= config.armDurationMs &&
+                    armingValues.size >= config.minTopSamples
+                ) {
+                    val baseline = median(armingValues)
+                    topBaseline = baseline.coerceIn(MIN_TOP, MAX_TOP)
+                    currentTop = topBaseline
+                    calibrated = true
+                    needsTopHint = false
+                    state = State.READY
+                    topWindow.clear()
+                    topWindow.addLast(sample.timestampMs to topBaseline)
+                }
+                issue = PushUpBlockReason.NONE
                 updatePhase()
                 updateStateName()
                 return null
             }
-            if (smoothAngle < config.minTopAngle) {
-                armingSinceMs = 0L
-                armingValues.clear()
-                issue = PushUpBlockReason.EXTEND_ARMS
-                updatePhase()
-                updateStateName()
-                return null
-            }
-            if (armingSinceMs == 0L) armingSinceMs = sample.timestampMs
-            armingValues.add(smoothAngle)
-            topHeightWindow.addLast(sample.timestampMs to sample.heightRatio)
-            trimWindow(topHeightWindow, sample.timestampMs, config.topWindowMs)
-            if (sample.timestampMs - armingSinceMs >= config.armDurationMs &&
-                armingValues.size >= config.minTopSamples
-            ) {
-                val baseline = median(armingValues)
-                topBaseline = baseline.coerceIn(MIN_TOP, MAX_TOP)
-                currentTop = topBaseline
-                calibrated = true
-                needsTopHint = false
-                state = State.READY
-                topWindow.clear()
-                topWindow.addLast(sample.timestampMs to topBaseline)
+            State.READY -> {
                 issue = PushUpBlockReason.NONE
-            } else {
-                issue = PushUpBlockReason.NONE
+                handleReady(sample, smoothAngle, smoothHeight)
+                null
             }
-            updatePhase()
-            updateStateName()
-            return null
-        }
-
-        issue = PushUpBlockReason.NONE
-        var emitted: PushUpRep? = null
-        when (state) {
-            State.READY -> emitted = handleReady(sample, smoothAngle, smoothHeight)
-            State.DESCENDING -> handleDescending(sample, smoothAngle, smoothHeight)
-            State.ASCENDING -> emitted = handleAscending(sample, smoothAngle, smoothHeight)
-            State.SEARCHING -> Unit
+            State.DESCENDING -> {
+                issue = PushUpBlockReason.NONE
+                handleDescending(sample, smoothAngle, smoothHeight)
+                null
+            }
+            State.ASCENDING -> {
+                issue = PushUpBlockReason.NONE
+                handleAscending(sample, smoothAngle, smoothHeight)
+            }
         }
         updatePhase()
         updateStateName()
@@ -314,7 +318,7 @@ class PushUpCounterV3(
         sample: PushUpSampleV3,
         smoothAngle: Float,
         smoothHeight: Float
-    ): PushUpRep? {
+    ) {
         val referenceTop = if (topBaseline.isFinite()) topBaseline else currentTop
         val rom = max(1f, referenceTop - config.bottomReferenceAngle)
         val topFloor = referenceTop - max(12f, 0.20f * rom)
@@ -326,7 +330,7 @@ class PushUpCounterV3(
             val robustTop = median(topWindow.map { it.second })
             if (robustTop.isFinite()) currentTop = robustTop.coerceIn(MIN_TOP, MAX_TOP)
             descendSinceMs = 0L
-            return null
+            return
         }
         val descendThreshold = descendThreshold(currentTop)
         if (smoothAngle <= descendThreshold) {
@@ -343,7 +347,6 @@ class PushUpCounterV3(
         } else {
             descendSinceMs = 0L
         }
-        return null
     }
 
     private fun handleDescending(

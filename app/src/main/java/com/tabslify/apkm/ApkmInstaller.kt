@@ -1,3 +1,5 @@
+@file:Suppress("DestructingShortFormNameMismatch")
+
 package com.tabslify.apkm
 
 import android.annotation.SuppressLint
@@ -91,7 +93,11 @@ class ApkmInstaller(private val context: Context) {
         log("Kopiere \"$name\" in den Cache…")
         val total = querySize(uri)
         val dir = File(context.cacheDir, "apkm_install").apply { mkdirs() }
-        dir.listFiles()?.forEach { runCatching { it.delete() } }
+        dir.listFiles()?.forEach { file ->
+            runCatching { file.delete() }.onFailure {
+                log("Cache-Datei ${file.name} konnte nicht gelöscht werden: ${it.message}")
+            }
+        }
         val target = File(dir, "source.bundle")
 
         val input = context.contentResolver.openInputStream(uri)
@@ -156,7 +162,9 @@ class ApkmInstaller(private val context: Context) {
             }.getOrNull()
 
             if (baseInfo == null || baseInfo.packageName.isBlank()) {
-                runCatching { baseApkFile.delete() }
+                runCatching { baseApkFile.delete() }.onFailure {
+                    log("Temporäre Basis-APK konnte nicht gelöscht werden: ${it.message}")
+                }
                 throw ApkmParseException(
                     ParseError.CORRUPTED,
                     "Basis-APK konnte nicht gelesen werden – Bundle vermutlich beschädigt."
@@ -209,7 +217,9 @@ class ApkmInstaller(private val context: Context) {
                 }
             }.sortedWith(compareBy({ it.kind.ordinal }, { it.fileName }))
 
-            runCatching { baseApkFile.delete() }
+            runCatching { baseApkFile.delete() }.onFailure {
+                log("Temporäre Basis-APK konnte nicht gelöscht werden: ${it.message}")
+            }
 
             val signatureState = computeSignatureState(baseInfo, packageName)
             val installed = runCatching {
@@ -333,7 +343,11 @@ class ApkmInstaller(private val context: Context) {
         fun finish(outcome: InstallOutcome) {
             if (finished) return
             finished = true
-            receiverHolder?.let { runCatching { context.unregisterReceiver(it) } }
+            receiverHolder?.let { receiver ->
+                runCatching { context.unregisterReceiver(receiver) }.onFailure {
+                    log("Installations-Empfänger konnte nicht abgemeldet werden: ${it.message}")
+                }
+            }
             if (cont.isActive) cont.resume(outcome)
         }
 
@@ -364,7 +378,11 @@ class ApkmInstaller(private val context: Context) {
                             (message?.contains("INSTALL_FAILED_UPDATE_INCOMPATIBLE", true) == true) ||
                             (message?.contains("INCONSISTENT_CERTIFICATES", true) == true)
                         log("❌ Installation fehlgeschlagen (Status $status): ${message ?: "unbekannt"}")
-                        if (sessionId >= 0) runCatching { installer.openSession(sessionId).use { it.abandon() } }
+                        if (sessionId >= 0) {
+                            runCatching { installer.openSession(sessionId).use { it.abandon() } }.onFailure {
+                                log("Installations-Session konnte nicht verworfen werden: ${it.message}")
+                            }
+                        }
                         log("↩ Session verworfen – keine Teilinstallation zurückgeblieben (Rollback).")
                         finish(InstallOutcome.Failure(status, message, signatureConflict))
                     }
@@ -383,7 +401,9 @@ class ApkmInstaller(private val context: Context) {
                 PackageInstaller.SessionParams.MODE_FULL_INSTALL
             ).apply {
                 setAppPackageName(pkg.packageName)
-                runCatching { setInstallReason(PackageManager.INSTALL_REASON_USER) }
+                runCatching { setInstallReason(PackageManager.INSTALL_REASON_USER) }.onFailure {
+                    log("Installationsgrund konnte nicht gesetzt werden: ${it.message}")
+                }
             }
             sessionId = installer.createSession(params)
             log("Session #$sessionId erstellt (${selected.size} APKs, ${humanSize(selected.sumOf { it.size })})")
@@ -416,14 +436,24 @@ class ApkmInstaller(private val context: Context) {
             }
         } catch (e: Exception) {
             log("❌ Fehler beim Schreiben der Session: ${e.message}")
-            if (sessionId >= 0) runCatching { installer.openSession(sessionId).use { it.abandon() } }
+            if (sessionId >= 0) {
+                runCatching { installer.openSession(sessionId).use { it.abandon() } }.onFailure {
+                    log("Installations-Session konnte nicht verworfen werden: ${it.message}")
+                }
+            }
             log("↩ Session verworfen (Rollback).")
             finish(InstallOutcome.Failure(Int.MIN_VALUE, e.message, false))
         }
 
         cont.invokeOnCancellation {
-            if (sessionId >= 0) runCatching { installer.openSession(sessionId).use { it.abandon() } }
-            runCatching { context.unregisterReceiver(receiver) }
+            if (sessionId >= 0) {
+                runCatching { installer.openSession(sessionId).use { it.abandon() } }.onFailure {
+                    log("Installations-Session konnte beim Abbruch nicht verworfen werden: ${it.message}")
+                }
+            }
+            runCatching { context.unregisterReceiver(receiver) }.onFailure {
+                log("Installations-Empfänger konnte beim Abbruch nicht abgemeldet werden: ${it.message}")
+            }
         }
     }
     
@@ -443,6 +473,8 @@ class ApkmInstaller(private val context: Context) {
                 val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
                     ?: return@runCatching null
                 return bmp.asImageBitmap()
+            }.onFailure {
+                log("Archivsymbol konnte nicht gelesen werden: ${it.message}")
             }
         }
         return runCatching {

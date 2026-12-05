@@ -1,6 +1,7 @@
 package com.tabslify.core.objects
 
 import android.content.Context
+import androidx.core.content.edit
 import com.tabslify.core.ui.getDeviceName
 import io.github.jan.supabase.storage.storage
 import kotlinx.coroutines.Dispatchers
@@ -11,7 +12,6 @@ import java.io.File
 import java.security.SecureRandom
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
-import androidx.core.content.edit
 
 enum class BackupOutcome {
     DONE,
@@ -53,7 +53,7 @@ object PrefsBackup {
             val pw = Config.masterPassword
             if (pw.isBlank()) return@withContext BackupOutcome.NO_MASTER
 
-            val (json, count) = serializePrefs(context)
+            val [json, count] = serializePrefs(context)
             if (count == 0) return@withContext BackupOutcome.EMPTY
 
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -126,7 +126,7 @@ object PrefsBackup {
             } ?: return@withContext BackupOutcome.CORRUPT
 
             try {
-                val (snapshot, _) = serializePrefs(context)
+                val [snapshot, _] = serializePrefs(context)
                 File(context.filesDir, "pre_restore_${System.currentTimeMillis()}.json")
                     .writeText(snapshot)
             } catch (_: Exception) {

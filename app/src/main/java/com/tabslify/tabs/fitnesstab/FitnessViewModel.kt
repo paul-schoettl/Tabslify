@@ -34,6 +34,8 @@ import com.tabslify.tabs.ridetracking.data.RideBikeAdapter
 import com.tabslify.tabs.ridetracking.data.RideRecovery
 import com.tabslify.tabs.ridetracking.data.RideRepository
 import com.tabslify.tabs.ridetracking.data.RideSessionAdapter
+import com.tabslify.core.logging.AppLog
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -524,7 +526,13 @@ class FitnessViewModel(application: Application) : AndroidViewModel(application)
         if (RideSessionAdapter.isRideSession(sessionId)) {
             viewModelScope.launch {
                 val rideId = sessionId.removePrefix(RideSessionAdapter.RIDE_SESSION_PREFIX)
-                runCatching { RideRepository(getApplication<Application>()).deleteRideCascade(rideId) }
+                try {
+                    RideRepository(getApplication()).deleteRideCascade(rideId)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    AppLog.e("FitnessViewModel", "Fahrt konnte nicht gelöscht werden: ${e.message}", e)
+                }
                 refreshStats()
                 loadBikeRides(force = true)
             }
@@ -877,7 +885,7 @@ class FitnessViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun cycleCapturePreset() {
-        if (!BuildConfig.IS_DEV || captureActive) return
+        if (captureActive) return
         capturePresetIndex = (capturePresetIndex + 1) % PUSH_UP_CAPTURE_PRESETS.size
     }
 
@@ -926,7 +934,7 @@ class FitnessViewModel(application: Application) : AndroidViewModel(application)
 
     private fun onPoseFrameLegacy(newFrame: PoseFrame) {
         val now = newFrame.timestampMs
-        val (imageLandmarks, worldLandmarks) = newFrame.toLandmark3Lists()
+        val [imageLandmarks, worldLandmarks] = newFrame.toLandmark3Lists()
         val signals = extractor.analyze(
             image = imageLandmarks,
             world = worldLandmarks,
@@ -998,7 +1006,7 @@ class FitnessViewModel(application: Application) : AndroidViewModel(application)
 
     private fun onPoseFrameV3(newFrame: PoseFrame) {
         val now = newFrame.timestampMs
-        val (imageLandmarks, worldLandmarks) = newFrame.toLandmark3Lists()
+        val [imageLandmarks, worldLandmarks] = newFrame.toLandmark3Lists()
         val signals = extractorV3.analyze(
             image = imageLandmarks,
             world = worldLandmarks,

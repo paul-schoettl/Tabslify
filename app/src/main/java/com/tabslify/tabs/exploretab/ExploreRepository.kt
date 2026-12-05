@@ -32,12 +32,12 @@ class ExploreRepository(context: Context) {
 
     suspend fun ingest(point: RawPoint) {
         rawPointDao.insert(point)
-        val (x, y) = locationToTile(point.lat, point.lon)
+        val [x, y] = locationToTile(point.lat, point.lon)
         dao.insertTile(ExploredTile(tileX = x, tileY = y))
     }
 
     suspend fun ingestTile(lat: Double, lon: Double) {
-        val (x, y) = locationToTile(lat, lon)
+        val [x, y] = locationToTile(lat, lon)
         dao.insertTile(ExploredTile(tileX = x, tileY = y))
     }
 

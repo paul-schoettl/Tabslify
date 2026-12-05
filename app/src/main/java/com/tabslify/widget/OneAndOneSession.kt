@@ -13,11 +13,11 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.security.SecureRandom
 import javax.crypto.Cipher
 import javax.crypto.Mac
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
-import java.security.SecureRandom
 
 object OneAndOneSession {
 
@@ -106,7 +106,6 @@ object OneAndOneSession {
 
 object OneAndOneApi {
 
-    private const val TAG = "OneAndOneWidget"
     private const val USER_AGENT =
         "Mozilla/5.0 (Linux; Android 15; Tabslify) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36"
     private const val AUTH_URL = "https://access.1und1.de/realms/ciam/protocol/openid-connect/auth"
@@ -162,7 +161,7 @@ object OneAndOneApi {
             "nonce" to randomToken(32),
             "code_challenge" to challenge,
             "code_challenge_method" to "S256"
-        ).joinToString("&") { (key, value) -> "$key=${URLEncoder.encode(value, "UTF-8")}" }
+        ).joinToString("&") { [key, value] -> "$key=${URLEncoder.encode(value, "UTF-8")}" }
 
         var url = "$AUTH_URL?$query"
         var hops = 0

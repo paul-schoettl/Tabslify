@@ -14,7 +14,6 @@ import android.os.Handler
 import android.os.LocaleList
 import android.os.Looper
 import android.provider.Settings
-import com.tabslify.core.logging.Log
 import android.widget.Toast
 import androidx.activity.result.ActivityResultLauncher
 import androidx.core.app.NotificationCompat
@@ -25,6 +24,7 @@ import com.tabslify.R
 import com.tabslify.core.functions.ExactAlarms
 import com.tabslify.core.functions.canNotify
 import com.tabslify.core.functions.getAppCheckToken
+import com.tabslify.core.logging.Log
 import com.tabslify.core.ui.MenuItem
 import com.tabslify.core.ui.getDeviceName
 import io.github.jan.supabase.annotations.SupabaseInternal
@@ -51,6 +51,7 @@ import javax.crypto.SecretKey
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 object Config {
@@ -451,7 +452,7 @@ object Config {
             return false
         }
         if (!loaded) return false
-        withTimeoutOrNull(timeoutMs) {
+        withTimeoutOrNull(timeoutMs.milliseconds) {
             client.auth.sessionStatus.first {
                 it is SessionStatus.Authenticated || it is SessionStatus.NotAuthenticated
             }
@@ -573,7 +574,7 @@ fun emailNotificationId(account: String, uid: String): Int = "$account/$uid".has
 fun cancelOrphanedEmailNotifications(context: Context, existing: List<Pair<String, String>>) {
     val manager = context.getSystemService(NotificationManager::class.java) ?: return
     val keep = hashSetOf<Int>()
-    for ((account, uid) in existing) keep.add(emailNotificationId(account, uid))
+    for ([account, uid] in existing) keep.add(emailNotificationId(account, uid))
     for (sbn in manager.activeNotifications) {
         val tag = sbn.tag ?: continue
         if (tag != Config.EMAIL_NOTIF_TAG || keep.contains(sbn.id)) continue

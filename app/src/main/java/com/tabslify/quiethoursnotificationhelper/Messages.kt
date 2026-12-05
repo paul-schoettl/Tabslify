@@ -10,7 +10,6 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.os.Bundle
-import com.tabslify.core.logging.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.Person
 import androidx.core.app.RemoteInput
@@ -19,6 +18,7 @@ import com.tabslify.R
 import com.tabslify.core.activities.Tabslify.Companion.appScope
 import com.tabslify.core.functions.errorInsert
 import com.tabslify.core.functions.showSimpleNotificationExtern
+import com.tabslify.core.logging.Log
 import com.tabslify.core.objects.Config.cms
 import com.tabslify.core.objects.tNotify
 import com.tabslify.services.QuietHoursNotificationService
@@ -418,7 +418,7 @@ fun extractLastMessage(context: Context) {
     }
     var newestMsg: WhatsAppNotificationListener.Companion.ChatMessage? = null
     var newestKey = ""
-    msgs.forEach { (key, list) ->
+    msgs.forEach { [key, list] ->
         val last = list.lastOrNull()
         if (last != null && (newestMsg == null || last.timestamp > newestMsg.timestamp)) {
             newestMsg = last; newestKey = key

@@ -267,7 +267,7 @@ fun Callout(
     content: @Composable () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val (borderColor, backgroundColor) = when (type) {
+    val [borderColor, backgroundColor] = when (type) {
         CalloutType.WARNING -> Color(0xFFFFAB00) to Color(0xFFFFAB00).copy(alpha = 0.1f)
         CalloutType.INFO -> Color(0xFF2196F3) to Color(0xFF2196F3).copy(alpha = 0.1f)
         CalloutType.NOTE -> Color(0xFF9E9E9E) to Color(0xFF9E9E9E).copy(alpha = 0.1f)
@@ -299,7 +299,7 @@ fun calloutAwareMarkdownComponents() = markdownComponents(
         val strippedQuote = rawQuote.lines().joinToString("\n") { line ->
             line.trimStart().removePrefix(">").trimStart()
         }
-        val (calloutType, remainingContent) = parseCalloutType(strippedQuote)
+        val [calloutType, remainingContent] = parseCalloutType(strippedQuote)
         if (calloutType != null) {
             Callout(type = calloutType, content = {
                 Markdown(content = remainingContent)

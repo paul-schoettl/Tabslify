@@ -109,7 +109,7 @@ suspend fun syncPodcastProgress(context: Context): Set<String> = withContext(Dis
             merged[completion.key] = completion
         }
     }
-    merged.forEach { (key, completion) ->
+    merged.forEach { [key, completion] ->
         if (local[key] != completion) storePodcastCompletion(appContext, completion)
     }
     merged.keys

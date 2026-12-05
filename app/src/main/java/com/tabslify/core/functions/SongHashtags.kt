@@ -2,6 +2,7 @@ package com.tabslify.core.functions
 
 import android.content.Context
 import android.net.Uri
+import androidx.core.content.edit
 import com.tabslify.core.logging.Log
 import com.tabslify.core.objects.Config
 import com.tabslify.privatetabslifyapp.isOnline
@@ -13,13 +14,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
 import kotlin.time.Duration.Companion.milliseconds
-import androidx.core.content.edit
 
 object SongHashtags {
-
-    const val STATE_IDLE = "idle"
-    const val STATE_RUNNING = "running"
-    const val STATE_DONE = "done"
 
     private const val LEGACY_PREFS = "spotify_hashtags"
     private const val STATE_PREFS = "song_hashtag_status"
@@ -105,7 +101,7 @@ object SongHashtags {
             return null
         }
         if (response == null) return null
-        val (code, payload) = response
+        val [code, payload] = response
         if (code == 429) throw QuotaExceededException()
         if (payload == null) return null
         return parseHashtags(readGeminiText(payload))
@@ -115,8 +111,12 @@ object SongHashtags {
         val known = readStored(context, song)
         if (known != null) return TagResult(song.path, known, written = false, skipped = true)
 
-        val analyzed = requestTextHashtags(context, song.title, song.artist, song.album)
-        if (analyzed == null) return TagResult(song.path, null, written = false)
+        val analyzed =
+            requestTextHashtags(context, song.title, song.artist, song.album) ?: return TagResult(
+                song.path,
+                null,
+                written = false
+            )
 
         val written = writeFileHashtags(context, song, analyzed)
         if (written) markTagged(context, song.path)
@@ -139,7 +139,7 @@ object SongHashtags {
             } else {
                 try {
                     results.add(analyzeAndStore(context, song))
-                } catch (e: QuotaExceededException) {
+                } catch (_: QuotaExceededException) {
                     Log.w(LOG_TAG, "Quota erschöpft, Lauf abgebrochen bei $done/${songs.size}")
                     results.add(
                         TagResult(song.path, null, written = false, quotaExceeded = true)

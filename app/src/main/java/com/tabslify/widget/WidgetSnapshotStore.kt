@@ -19,9 +19,6 @@ data class UsageRing(
 
 data class UsageRingSnapshot(val rings: List<UsageRing>) {
 
-    fun withRing(ring: UsageRing): UsageRingSnapshot =
-        UsageRingSnapshot(rings.map { if (it.label == ring.label) ring else it })
-
     companion object {
 
         const val ACCOUNT_SLOTS = 2
@@ -91,14 +88,14 @@ object WidgetSnapshotStore {
 
     fun save(context: Context, snapshot: UsageRingSnapshot) {
         val array = JSONArray()
-        for (ring in snapshot.rings) {
+        for ((label, pct, pacePct, state, paceDeltaMb) in snapshot.rings) {
             array.put(
                 JSONObject().apply {
-                    put("label", ring.label)
-                    put("pct", ring.pct)
-                    put("pace", ring.pacePct ?: JSONObject.NULL)
-                    put("state", ring.state.name)
-                    put("paceDeltaMb", ring.paceDeltaMb ?: JSONObject.NULL)
+                    put("label", label)
+                    put("pct", pct)
+                    put("pace", pacePct ?: JSONObject.NULL)
+                    put("state", state.name)
+                    put("paceDeltaMb", paceDeltaMb ?: JSONObject.NULL)
                 }
             )
         }

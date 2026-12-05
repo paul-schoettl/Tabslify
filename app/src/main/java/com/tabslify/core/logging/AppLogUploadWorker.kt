@@ -17,7 +17,6 @@ import io.github.jan.supabase.postgrest.from
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonArray
 import java.util.concurrent.TimeUnit
 
@@ -86,7 +85,6 @@ class AppLogUploadWorker(
                     val batch = takeBatch(lines)
                     if (batch.isEmpty()) {
                         store.delete(file)
-                        lines = emptyList()
                         break
                     }
                     upload(batch)

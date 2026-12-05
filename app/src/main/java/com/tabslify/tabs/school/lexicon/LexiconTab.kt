@@ -36,12 +36,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,7 +50,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -92,7 +95,7 @@ fun LexiconScreen(
     val keyboard = LocalSoftwareKeyboardController.current
     var vocabularies by remember { mutableStateOf<List<Vocabulary>>(emptyList()) }
     var loaded by remember { mutableStateOf(false) }
-    var reloadToken by remember { mutableStateOf(0) }
+    var reloadToken by remember { mutableIntStateOf(0) }
     var query by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf<String?>(null) }
     var editing by remember { mutableStateOf<String?>(null) }
@@ -146,7 +149,7 @@ fun LexiconScreen(
         SchoolHeader(
             title = stringResource(R.string.vocabulary),
             subtitle = if (totalEntries == 0) stringResource(R.string.vocabulary_empty_hint)
-            else stringResource(R.string.vocabulary_entries, totalEntries),
+            else pluralStringResource(R.plurals.vocabulary_entries, totalEntries, totalEntries),
             onBack = onBack,
             savedSets = emptyList(),
             showDashboard = false,
@@ -380,7 +383,7 @@ private fun EntryCard(
             )
             if (!entry.chapter.isNullOrBlank()) {
                 Text(
-                    stringResource(R.string.vocabulary_chapter_short, entry.chapter!!),
+                    stringResource(R.string.vocabulary_chapter_short, entry.chapter),
                     color = AccentViolet,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -562,18 +565,19 @@ fun LexiconImportScreen(
     registerBack: RegisterTabBack? = null
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     var pages by remember { mutableStateOf<List<Uri>>(emptyList()) }
     var type by remember { mutableStateOf(VocabularyType.REGISTER) }
     var name by remember { mutableStateOf("") }
     var running by remember { mutableStateOf(false) }
-    var currentPage by remember { mutableStateOf(0) }
+    var currentPage by remember { mutableIntStateOf(0) }
     var error by remember { mutableStateOf<String?>(null) }
     var finished by remember { mutableStateOf<Vocabulary?>(null) }
     var job by remember { mutableStateOf<Job?>(null) }
     var importId by remember { mutableStateOf<String?>(null) }
     var notices by remember { mutableStateOf<List<String>>(emptyList()) }
-    var livePage by remember { mutableStateOf(0) }
+    var livePage by remember { mutableIntStateOf(0) }
     var liveText by remember { mutableStateOf("") }
     var cameraFile by remember { mutableStateOf<File?>(null) }
 
@@ -647,7 +651,7 @@ fun LexiconImportScreen(
                     }
                 }
                 val content = raw
-                val result = if (content.isNullOrBlank()) {
+                val result = if (content.isBlank()) {
                     LexiconPageResult(emptyList(), hint, "", "leer")
                 } else {
                     parseLexiconPage(content, pageNumber, hint)
@@ -697,7 +701,7 @@ fun LexiconImportScreen(
                 }
                 val entries = mergeLexicon(collected)
                 if (entries.isEmpty()) {
-                    error = context.getString(R.string.vocabulary_import_empty)
+                    error = resources.getString(R.string.vocabulary_import_empty)
                     return@launch
                 }
                 val existing = if (type == VocabularyType.REGISTER) {
@@ -711,9 +715,9 @@ fun LexiconImportScreen(
                 val vocabulary = Vocabulary(
                     id = previous?.id ?: LexiconStore.newVocabularyId(),
                     name = if (type == VocabularyType.REGISTER) {
-                        context.getString(R.string.vocabulary_register)
+                        resources.getString(R.string.vocabulary_register)
                     } else {
-                        name.trim().ifEmpty { context.getString(R.string.vocabulary_lesson) }
+                        name.trim().ifEmpty { resources.getString(R.string.vocabulary_lesson) }
                     },
                     type = type,
                     createdAt = previous?.createdAt ?: System.currentTimeMillis(),
@@ -739,7 +743,7 @@ fun LexiconImportScreen(
         }
     }
 
-    val backAction = rememberUpdatedState<() -> Unit> { onBack }
+    val backAction = rememberUpdatedState { onBack() }
     LaunchedEffect(registerBack, running) {
         registerBack?.invoke(!running) { backAction.value() }
     }
@@ -891,7 +895,7 @@ fun LexiconImportScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        stringResource(R.string.vocabulary_page_count, pages.size),
+                        pluralStringResource(R.plurals.vocabulary_page_count, pages.size, pages.size),
                         color = TextSecondary,
                         fontSize = 13.sp,
                         modifier = Modifier.weight(1f)
@@ -1018,7 +1022,11 @@ fun LexiconImportScreen(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            stringResource(R.string.vocabulary_finished_text, vocabulary.entries.size),
+                            pluralStringResource(
+                                R.plurals.vocabulary_finished_text,
+                                vocabulary.entries.size,
+                                vocabulary.entries.size
+                            ),
                             color = TextSecondary,
                             fontSize = 13.sp
                         )

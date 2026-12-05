@@ -2,13 +2,13 @@ package com.tabslify.core.logging
 
 import android.content.Context
 import android.os.Build
-import android.util.Log as AndroidLog
 import com.tabslify.BuildConfig
 import com.tabslify.core.objects.prvt
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.time.Instant
 import java.util.UUID
+import android.util.Log as AndroidLog
 
 enum class LogLevel {
     DEBUG,
@@ -56,10 +56,16 @@ object AppLog {
             initialized = true
         }
         if (prvt()) {
-            runCatching { AppLogUploadWorker.schedule(context.applicationContext) }
-            runCatching { AppLogUploadWorker.enqueueNow(context.applicationContext) }
+            runCatching { AppLogUploadWorker.schedule(context.applicationContext) }.onFailure {
+                AndroidLog.w("AppLog", "Log-Upload konnte nicht geplant werden: ${it.message}", it)
+            }
+            runCatching { AppLogUploadWorker.enqueueNow(context.applicationContext) }.onFailure {
+                AndroidLog.w("AppLog", "Log-Upload konnte nicht gestartet werden: ${it.message}", it)
+            }
         } else if (BuildConfig.IS_DEV) {
-            runCatching { AppLogUploadWorker.cancel(context.applicationContext) }
+            runCatching { AppLogUploadWorker.cancel(context.applicationContext) }.onFailure {
+                AndroidLog.w("AppLog", "Log-Upload konnte nicht abgebrochen werden: ${it.message}", it)
+            }
         }
     }
 

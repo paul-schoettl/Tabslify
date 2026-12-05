@@ -1,7 +1,7 @@
 package com.tabslify.services
 
-import android.app.PendingIntent
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Intent
 import androidx.core.app.NotificationCompat
 import com.google.firebase.messaging.FirebaseMessaging
@@ -32,9 +32,12 @@ import com.tabslify.tabs.tiktok.TIKTOK_PUSH_TARGET
 import com.tabslify.tabs.tiktok.TIKTOK_PUSH_TOPIC
 import com.tabslify.tabs.tiktok.TikTokDmClient
 import com.tabslify.tabs.tiktok.TikTokPushStore
+import com.tabslify.tabs.tiktok.cancelTikTokPushNotification
 import com.tabslify.tabs.tiktok.tiktokPushNotificationId
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
+import kotlin.time.Duration.Companion.milliseconds
 
 class MyFirebaseMessagingService : FirebaseMessagingService() {
     @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
@@ -136,6 +139,7 @@ class MyFirebaseMessagingService : FirebaseMessagingService() {
         if (TikTokDmClient.openConversationId() == convId &&
             isAppInForeground()
         ) {
+            cancelTikTokPushNotification(appContext, convId)
             Log.d("FCM", "TikTok push suppressed, chat is open")
             return
         }
@@ -147,12 +151,24 @@ class MyFirebaseMessagingService : FirebaseMessagingService() {
         val knownBody = TikTokPushStore.rememberedText(appContext, convId).takeIf { it.isNotEmpty() }
         val name = pushTitle ?: knownName
         val body = pushBody ?: knownBody
-        if (name != null && body != null) {
-            TikTokPushStore.remember(appContext, convId, name, body)
-            postTikTokNotification(appContext, convId, tiktokTitle(name), body)
-            return
-        }
         Tabslify.serviceScope.launch {
+            when (withTimeoutOrNull(18_000L.milliseconds) {
+                TikTokDmClient.isConversationRead(appContext, convId)
+            }) {
+                true -> {
+                    cancelTikTokPushNotification(appContext, convId)
+                    Log.d("FCM", "TikTok push suppressed, message already read")
+                    return@launch
+                }
+
+                null -> Log.d("FCM", "TikTok read state unavailable; notifying fail-open")
+                false -> Unit
+            }
+            if (name != null && body != null) {
+                TikTokPushStore.remember(appContext, convId, name, body)
+                postTikTokNotification(appContext, convId, tiktokTitle(name), body)
+                return@launch
+            }
             var resolvedName = name
             var resolvedBody = body
             try {
@@ -163,13 +179,13 @@ class MyFirebaseMessagingService : FirebaseMessagingService() {
                 Log.w("FCM", "TikTok reload failed: ${e.message}")
             }
             if (resolvedName == null) {
-                resolvedName = TikTokPushStore.conversation(appContext, convId)?.name
+                resolvedName = TikTokPushStore.conversation(convId)?.name
                     ?.takeIf { it.isNotEmpty() }
                     ?: TikTokPushStore.rememberedName(appContext, convId).takeIf { it.isNotEmpty() }
                     ?: resolvePeerName(appContext, convId)
             }
             if (resolvedBody == null) {
-                resolvedBody = TikTokPushStore.conversation(appContext, convId)?.lastMessage
+                resolvedBody = TikTokPushStore.conversation(convId)?.lastMessage
                     ?.takeIf { it.isNotEmpty() }
                     ?: TikTokPushStore.rememberedText(appContext, convId).takeIf { it.isNotEmpty() }
             }
@@ -204,7 +220,7 @@ class MyFirebaseMessagingService : FirebaseMessagingService() {
             TikTokDmClient.resolvePeerName(appContext, peer)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             null
         }
     }

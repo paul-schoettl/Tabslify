@@ -9,8 +9,8 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.tabslify.core.functions.errorInsert
 import com.tabslify.core.logging.Log
-import java.time.Instant
 import kotlinx.coroutines.CancellationException
+import java.time.Instant
 
 class ShutterWidgetMoveWorker(
     ctx: Context,

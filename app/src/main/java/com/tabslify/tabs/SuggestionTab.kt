@@ -76,6 +76,7 @@ import org.json.JSONObject
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import kotlin.time.Duration.Companion.milliseconds
 
 private data class DailySuggestion(
     val id: Long,
@@ -191,7 +192,7 @@ fun SuggestionTabContent() {
                     var updated: DailySuggestion? = null
                     val deadline = System.currentTimeMillis() + 120_000L
                     while (System.currentTimeMillis() < deadline) {
-                        delay(2500)
+                        delay(2500.milliseconds)
                         val next = try {
                             fetchSuggestion()
                         } catch (e: CancellationException) {

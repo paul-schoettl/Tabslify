@@ -11,15 +11,14 @@ import android.content.Context.ALARM_SERVICE
 import android.content.Context.MODE_PRIVATE
 import android.content.Intent
 import android.provider.Settings
-import com.tabslify.R
-import com.tabslify.core.logging.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.RemoteInput
+import com.tabslify.R
 import com.tabslify.core.activities.MainActivity
 import com.tabslify.core.functions.ExactAlarms
 import com.tabslify.core.functions.showSimpleNotificationExtern
+import com.tabslify.core.logging.Log
 import com.tabslify.core.objects.prvt
-import com.tabslify.tabs.tiktok.TIKTOK_PUSH_CHANNEL_ID
 import com.tabslify.inactive.ChatService
 import com.tabslify.services.QuietHoursNotificationService
 import com.tabslify.services.QuietHoursNotificationService.Companion.ACTION_CHANGE_END
@@ -43,6 +42,7 @@ import com.tabslify.services.QuietHoursNotificationService.Companion.calculateNe
 import com.tabslify.services.QuietHoursNotificationService.Companion.handler
 import com.tabslify.services.QuietHoursNotificationService.Companion.isCurrentlyQuietHours
 import com.tabslify.services.QuietHoursNotificationService.Companion.workerHandler
+import com.tabslify.tabs.tiktok.TIKTOK_PUSH_CHANNEL_ID
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date

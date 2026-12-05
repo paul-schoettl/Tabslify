@@ -54,7 +54,7 @@ class CleanupWorker(
 
     fun cleanupOldMessages() {
         workerHandler.post {
-            WhatsAppNotificationListener.messagesByContact.forEach { (_, msgs) ->
+            WhatsAppNotificationListener.messagesByContact.forEach { [_, msgs] ->
                 pruneContactMessages(msgs)
             }
             WhatsAppNotificationListener.messagesByContact.entries.removeIf { it.value.isEmpty() }

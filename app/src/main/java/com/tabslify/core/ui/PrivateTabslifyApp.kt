@@ -1,7 +1,5 @@
 package com.tabslify.core.ui
 
-import com.tabslify.core.logging.Log
-
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
@@ -75,45 +73,44 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Android
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Computer
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DesktopWindows
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.FitnessCenter
+import androidx.compose.material.icons.filled.Laptop
+import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.MusicVideo
 import androidx.compose.material.icons.filled.Newspaper
+import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.QuestionMark
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Security
-import androidx.compose.material.icons.filled.WbSunny
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Laptop
-import androidx.compose.material.icons.filled.Lightbulb
-import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.Phone
-import androidx.compose.material.icons.filled.QuestionMark
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenu
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -148,10 +145,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Color.Companion.Black
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -182,6 +179,7 @@ import coil.compose.rememberAsyncImagePainter
 import com.tabslify.R
 import com.tabslify.core.TabNavigationViewModel
 import com.tabslify.core.functions.isCompositionCancellation
+import com.tabslify.core.logging.Log
 import com.tabslify.core.objects.Config
 import com.tabslify.core.objects.Config.cms
 import com.tabslify.core.objects.FavoriteManager
@@ -196,7 +194,6 @@ import com.tabslify.privatetabslifyapp.getLocalFileWithPath
 import com.tabslify.privatetabslifyapp.getMimeType
 import com.tabslify.privatetabslifyapp.isImageFile
 import com.tabslify.privatetabslifyapp.isOnline
-import com.tabslify.tabs.RemoteDesktopTabContent
 import com.tabslify.tabs.ApkmInstallerTabContent
 import com.tabslify.tabs.BrowserTabContent
 import com.tabslify.tabs.CalendarTabContent
@@ -207,9 +204,9 @@ import com.tabslify.tabs.MovieDiscoveryTabContent
 import com.tabslify.tabs.NotizenApp
 import com.tabslify.tabs.OtherBucketViewer
 import com.tabslify.tabs.PCManagerTab
+import com.tabslify.tabs.RemoteDesktopTabContent
 import com.tabslify.tabs.SuggestionTabContent
 import com.tabslify.tabs.WeatherTabContent
-import com.tabslify.tabs.tiktok.TikTokTabContent
 import com.tabslify.tabs.aitab.AITabContent
 import com.tabslify.tabs.audiorecordertab.AudioRecorderTab
 import com.tabslify.tabs.authenticator.AuthenticatorTab
@@ -222,6 +219,7 @@ import com.tabslify.tabs.mediaplayer.MediaViewModel
 import com.tabslify.tabs.pendingApkmUri
 import com.tabslify.tabs.school.VocabTab
 import com.tabslify.tabs.school.study.StudyNavigation
+import com.tabslify.tabs.tiktok.TikTokTabContent
 import com.tabslify.tabs.virustotal.VirusTotalTabContent
 import io.github.jan.supabase.storage.Storage
 import kotlinx.coroutines.Dispatchers
@@ -390,7 +388,6 @@ val MenuItem.iconVector: ImageVector
     }
 
 @SuppressLint("SetJavaScriptEnabled")
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PrivateTabslifyApp(
     storage: Storage,
@@ -930,7 +927,16 @@ fun PrivateTabslifyApp(
                 onDispose {
                     if (!isFullScreen) {
                         downloadReceivers.forEach { receiver ->
-                            runCatching { context.unregisterReceiver(receiver) }
+                            runCatching { context.unregisterReceiver(receiver) }.fold(
+                                onSuccess = {},
+                                onFailure = {
+                                    Log.w(
+                                        "PrivateTabslifyApp",
+                                        "Podcast-Download-Empfänger konnte nicht abgemeldet werden",
+                                        it
+                                    )
+                                }
+                            )
                         }
                         downloadReceivers.clear()
                         webView.stopLoading()
@@ -1026,7 +1032,6 @@ fun formatFileSize(sizeBytes: Long): String {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainTabslifyScreen(storage: Storage) {
     val context = LocalContext.current
@@ -1094,7 +1099,7 @@ fun MainTabslifyScreen(storage: Storage) {
                         file.name
                     }
                 }
-                .map { (baseName, chunks) ->
+                .map { [baseName, chunks] ->
                     if (chunks.size > 1 || chunks.first().name.contains(".part")) {
                         val totalSize = chunks.sumOf { chunk ->
                             chunk.metadata?.get("size")?.jsonPrimitive?.longOrNull ?: 0L
@@ -2180,7 +2185,7 @@ fun MainTabslifyScreen(storage: Storage) {
         )
     }
 
-    fullscreenImageDialogData?.let { (url, name, size) ->
+    fullscreenImageDialogData?.let { [url, name, size] ->
         val imageAlreadyDownloaded = fileExistsLocallyWithSameSize(name, size)
         FullscreenImageDialog(
             imageUrl = url,
@@ -2459,7 +2464,6 @@ object WebViewCookieBackup {
     }
 }
 
-@Suppress("unused")
 @Composable
 fun GoodNightScreen(ai: String) {
     val context = LocalContext.current

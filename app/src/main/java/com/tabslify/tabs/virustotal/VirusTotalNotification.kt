@@ -11,7 +11,7 @@ import com.tabslify.services.QuietHoursNotificationService.Companion.VIRUSTOTAL_
 
 fun sendVirusTotalScanNotification(context: Context, job: VirusTotalScanJob) {
     val state = job.state
-    val (title, message) = when (state) {
+    val [title, message] = when (state) {
         is VirusTotalState.Result -> {
             val stats = state.stats
             context.getString(R.string.virustotal_scan_abgeschlossen) to

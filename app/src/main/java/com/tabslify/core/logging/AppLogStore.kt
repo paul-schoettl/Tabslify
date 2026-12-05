@@ -1,12 +1,12 @@
 package com.tabslify.core.logging
 
 import android.content.Context
-import android.util.Log as AndroidLog
 import java.io.BufferedWriter
 import java.io.File
 import java.io.FileOutputStream
 import java.io.OutputStreamWriter
 import java.nio.charset.StandardCharsets
+import android.util.Log as AndroidLog
 
 internal class AppLogStore(context: Context) {
 

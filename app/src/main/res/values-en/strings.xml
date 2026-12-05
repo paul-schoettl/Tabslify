@@ -53,7 +53,6 @@
     <string name="so_bedienst_du_die_private">How to use the Private Cloud:\n\n1. Enter your master password when opening to unlock the storage.\n2. Tap the plus or upload icon to upload files from your device.\n3. Tap a file to download or open it.\n4. Long-press a file to rename or delete it.\n\nAll content is encrypted with your master password and synced between your devices.</string>
     <string name="so_bedienst_du_den_ki">How to use the AI chat:\n\n1. Use the history icon to open your chats and start a new chat with +.\n2. Tap the input field at the bottom and type your question.\n3. Use the three-dot menu to rename the chat, set instructions or delete it.\n4. Long-press a message to copy, edit, delete or regenerate it.\n5. With vision models, use the image icon to attach a photo.\n6. The AI uses the latest messages of the current chat as context.</string>
     <string name="so_bedienst_du_den_browser">How to use the browser:\n\n1. Enter a web address in the address bar or a search term.\n2. Confirm with Enter / tap the Open button to load the page.</string>
-    <string name="so_bedienst_du_die_schnellubersicht">How to use the quick overview:\n\n1. Scroll through the tiles for battery history, network info and charging statistics.\n2. Tap a tile to show details.</string>
     <string name="so_bedienst_du_den_passwort">How to use the password manager:\n\n1. Tap the plus icon to create a new entry with name, username, password, URL and notes.\n2. Use the magic-wand icon to generate strong passwords automatically.\n3. Optionally store a 2FA secret per entry (scan a QR code or enter a Base32 key) – the 6-digit code is then regenerated every 30 seconds.\n4. Tap an entry to see details, show/hide the password or copy it.\n5. Use the search to quickly find entries.\n\nAll passwords and keys are stored encrypted.</string>
     <string name="so_bedienst_du_das_wetter">How to use the weather:\n\n1. On first launch your location is requested to load the local weather.\n2. Swipe sideways to switch between current weather, hourly and daily forecast.\n3. Pull the view down to refresh the data.</string>
     <string name="so_bedienst_du_den_rekorder">How to use the recorder:\n\n1. Tap the record button to start a voice note.\n2. Tap again to stop and save the recording.\n3. Tap a recording in the list to play it.\n4. Long-press a recording to rename or delete it.\n\nAll recordings stay local on the device.</string>
@@ -231,7 +230,6 @@
     <string name="private_cloud">Private Cloud</string>
     <string name="ai_tab">AI Tab</string>
     <string name="browser">Browser</string>
-    <string name="schnellzugriff">Quick access</string>
     <string name="authenticator">Authenticator</string>
     <string name="wetter">Weather</string>
     <string name="recorder">Recorder</string>
@@ -767,39 +765,6 @@
     <string name="aktueller_code">Current code: %1$s</string>
     <string name="alle_alten_verbindungen_geloscht">All old connections deleted!</string>
     <string name="alte_verbindungen_prefs_loschen">Delete old connections &amp; prefs</string>
-    <string name="netzwerk_infos">Network\nInfo</string>
-    <string name="display_infos">Display\nInfo</string>
-    <string name="batterie_info_2">🔋\nBattery\nInfo</string>
-    <string name="batterie_diagramm">Battery\nChart</string>
-    <string name="uptime">Uptime</string>
-    <string name="gerate_info">📱\nDevice\nInfo</string>
-    <string name="downtime">Downtime</string>
-    <string name="phys_auflosung_px">📏 Phys. resolution: %1$d × %2$d px\n</string>
-    <string name="nutzbare_flache_px">📦 Usable area: %1$d × %2$d px\n</string>
-    <plurals name="dichte_dpi">
-        <item quantity="one">🔍 Density: %1$d dpi (%2$s)\n</item>
-        <item quantity="other">🔍 Density: %1$d dpi (%2$s)\n</item>
-    </plurals>
-    <string name="bildschirmgrose">📐 Screen size: %1$s inches\n</string>
-    <string name="bildschirmgrose_n_a">📐 Screen size: N/A\n</string>
-    <string name="refresh_rate">🔄 Refresh Rate: %1$s Hz\n</string>
-    <string name="refresh_rate_n_a">🔄 Refresh Rate: N/A\n</string>
-    <string name="hochformat_0">Portrait (0°)</string>
-    <string name="querformat_90">Landscape (90°)</string>
-    <string name="hochformat_180_umgekehrt">Portrait (180°, inverted)</string>
-    <string name="querformat_270_umgekehrt">Landscape (270°, inverted)</string>
-    <string name="ausrichtung">🧭 Orientation: %1$s\n</string>
-    <string name="display_info">🖥️ Display info</string>
-    <string name="auflosung_dichte_grose_refresh_rate">Resolution, density, size, refresh rate</string>
-    <string name="gerate_infos">Device info</string>
-    <string name="zeigt_system_hardware_app_und">Shows system, hardware, app and network info</string>
-    <string name="system">📱 System</string>
-    <string name="hardware">⚙️ Hardware</string>
-    <string name="app">📦 App</string>
-    <string name="netzwerk">🌐 Network</string>
-    <string name="nummer_eingeben">Enter number</string>
-    <string name="gespeicherte_nummer">Saved number: %1$s</string>
-    <string name="nummer">Number</string>
     <string name="verbinden">Connect</string>
     <string name="vollbild">Fullscreen</string>
     <string name="berechtigungen_standort_immer_erlauben">Permissions -&gt; Location -&gt; Allow all the time</string>
@@ -1153,7 +1118,6 @@
     <string name="datei_nicht_lesbar_2">File not readable</string>
     <string name="datei_nicht_erreichbar">File not reachable</string>
     <string name="ocr_fehlgeschlagen">OCR failed</string>
-    <string name="summary_fehlgeschlagen">Summary failed</string>
     <string name="mochtest_du_wirklich_deine_ai">Do you really want to regenerate your AI summary?</string>
     <string name="die_jetzige_geht_dabei_verloren">The current one will be lost</string>
     <string name="fach_erstellen">Create subject</string>
@@ -2341,13 +2305,6 @@
     <string name="im_chat_oeffnen">Open in AI chat</string>
     <string name="chat_geoeffnet">Opening in the AI chat</string>
 
-    <string name="commandcode_widget_label">CommandCode monthly limit</string>
-    <string name="commandcode_widget_over">%1$s over pace</string>
-    <string name="commandcode_widget_under">%1$s under pace</string>
-    <string name="commandcode_widget_error">Not available</string>
-    <string name="commandcode_widget_expired">Cookie expired</string>
-    <string name="commandcode_widget_blocked">Server blocked the request</string>
-    <string name="commandcode_widget_loading">Loading …</string>
     <string name="usage_ring_label_default">Usage</string>
     <string name="usage_ring_description">%1$s: %2$s %% used</string>
     <string name="usage_ring_description_pace">%1$s: %2$s %% versus pace</string>
@@ -2356,7 +2313,6 @@
     <string name="lamp_widget_label">Lamp</string>
     <string name="lamp_widget_label_gaming">Lamp (gaming mode)</string>
     <string name="hose_widget_label">Light hoses</string>
-    <string name="shutter_widget_label">Roller shutters</string>
     <string name="shutter_widget_up">Raise roller shutters</string>
     <string name="shutter_widget_down">Lower roller shutters</string>
     <string name="shutter_widget_percent">%1$d %%</string>
@@ -2958,7 +2914,10 @@
     <string name="vocabulary">Dictionary</string>
     <string name="vocabulary_import">Import dictionary</string>
     <string name="vocabulary_empty_hint">No dictionary imported yet</string>
-    <string name="vocabulary_entries">%1$d entries</string>
+    <plurals name="vocabulary_entries">
+        <item quantity="one">%1$d entry</item>
+        <item quantity="other">%1$d entries</item>
+    </plurals>
     <string name="vocabulary_search_hint">Search a word (Latin or German)</string>
     <string name="vocabulary_all">All</string>
     <string name="vocabulary_tip">Type a word to search the dictionary</string>
@@ -2978,7 +2937,10 @@
     <string name="vocabulary_choose_pages">Choose pages</string>
     <string name="vocabulary_photo">Photo</string>
     <string name="vocabulary_name">Dictionary name</string>
-    <string name="vocabulary_page_count">%1$d pages selected</string>
+    <plurals name="vocabulary_page_count">
+        <item quantity="one">%1$d page selected</item>
+        <item quantity="other">%1$d pages selected</item>
+    </plurals>
     <string name="vocabulary_start">Import</string>
     <string name="vocabulary_progress">Page %1$d of %2$d</string>
     <string name="vocabulary_cancel">Cancel</string>
@@ -2987,7 +2949,10 @@
     <string name="vocabulary_register">Basic vocabulary</string>
     <string name="vocabulary_lesson">Lesson vocabulary</string>
     <string name="vocabulary_finished">Dictionary saved</string>
-    <string name="vocabulary_finished_text">%1$d entries imported.</string>
+    <plurals name="vocabulary_finished_text">
+        <item quantity="one">%1$d entry imported.</item>
+        <item quantity="other">%1$d entries imported.</item>
+    </plurals>
     <string name="vocabulary_notices">Notable pages</string>
     <string name="vocabulary_open">Open</string>
     <string name="link_vorschau_laden">Loading preview …</string>

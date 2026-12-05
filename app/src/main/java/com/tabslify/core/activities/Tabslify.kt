@@ -7,8 +7,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ShortcutManager
-import android.os.Build
 import android.widget.Toast
+import androidx.core.content.edit
+import androidx.work.WorkManager
 import coil.Coil
 import coil.ImageLoader
 import coil.decode.ImageDecoderDecoder
@@ -24,22 +25,21 @@ import com.tabslify.core.functions.errorInsert
 import com.tabslify.core.logging.AppLog
 import com.tabslify.core.logging.LogLevel
 import com.tabslify.core.objects.Config
-import com.tabslify.core.ui.getDeviceName
 import com.tabslify.core.objects.Config.client
 import com.tabslify.core.objects.PrefsBackup
 import com.tabslify.core.objects.prvt
 import com.tabslify.core.ui.FeatureToggle
+import com.tabslify.core.ui.getDeviceName
 import com.tabslify.core.ui.isFeatureEnabled
 import com.tabslify.quicksettingsfunctions.BatteryDataRepository
 import com.tabslify.quicksettingsfunctions.BatteryFeature
 import com.tabslify.quicksettingsfunctions.stopBatteryWorker
 import com.tabslify.tabs.ainotify.AI_NOTIFY_TOPIC
 import com.tabslify.tabs.tiktok.TIKTOK_PUSH_TOPIC
-import com.tabslify.tabs.tiktok.TikTokDmClient
-import com.tabslify.tabs.tiktok.TikTokFrontier
 import com.tabslify.widget.CommandCodeUsageWidget
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.postgrest.from
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -48,8 +48,6 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import org.mozilla.javascript.ScriptableObject
 import java.time.Instant
-import androidx.work.WorkManager
-import androidx.core.content.edit
 import org.mozilla.javascript.Context as RhinoContext
 
 class Tabslify : Application() {
@@ -95,6 +93,8 @@ class Tabslify : Application() {
                     "ERROR"
 
                 )
+            }.onFailure {
+                AppLog.e("Tabslify", "Uncaught-Fehler konnte nicht gespeichert werden: ${it.message}", it)
             }
             defaultHandler?.uncaughtException(thread, throwable)
         }
@@ -128,7 +128,13 @@ class Tabslify : Application() {
             if (isFeatureEnabled(this, FeatureToggle.CLOUD_BACKUP)) {
                 serviceScope.launch {
                     client.auth.awaitInitialization()
-                    runCatching { PrefsBackup.autoBackup(this@Tabslify) }
+                    try {
+                        PrefsBackup.autoBackup(this@Tabslify)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        AppLog.w("Tabslify", "Automatische Sicherung fehlgeschlagen: ${e.message}", e)
+                    }
                 }
             }
         }
@@ -169,19 +175,29 @@ class Tabslify : Application() {
             wm.cancelUniqueWork("focusguard_daily_reset")
             wm.cancelUniqueWork("focusguard_study_reminder")
             wm.cancelUniqueWork("focusguard_sync")
+        }.onFailure {
+            AppLog.w("Tabslify", "FocusGuard-Arbeiten konnten nicht abgebrochen werden: ${it.message}", it)
         }
-        runCatching { deleteDatabase("focusguard_db") }
-        runCatching { deleteSharedPreferences("focusguard_prefs") }
+        runCatching { deleteDatabase("focusguard_db") }.onFailure {
+            AppLog.w("Tabslify", "FocusGuard-Datenbank konnte nicht gelöscht werden: ${it.message}", it)
+        }
+        runCatching { deleteSharedPreferences("focusguard_prefs") }.onFailure {
+            AppLog.w("Tabslify", "FocusGuard-Einstellungen konnten nicht gelöscht werden: ${it.message}", it)
+        }
         runCatching {
             prefs.edit {
                 remove("service_focusguard")
                 putBoolean("focusguard_cleanup_done", true)
             }
+        }.onFailure {
+            AppLog.w("Tabslify", "FocusGuard-Bereinigung konnte nicht gespeichert werden: ${it.message}", it)
         }
         runCatching {
             val nm = getSystemService(NotificationManager::class.java)
             nm.deleteNotificationChannel("focusguard_channel")
             nm.deleteNotificationChannel("focusguard_service_channel")
+        }.onFailure {
+            AppLog.w("Tabslify", "FocusGuard-Benachrichtigungskanäle konnten nicht entfernt werden: ${it.message}", it)
         }
         runCatching {
             stopService(
@@ -189,6 +205,8 @@ class Tabslify : Application() {
                     ComponentName(packageName, "com.tabslify.tabs.focusguard.FocusGuardService")
                 )
             )
+        }.onFailure {
+            AppLog.w("Tabslify", "FocusGuard-Dienst konnte nicht beendet werden: ${it.message}", it)
         }
     }
 
@@ -214,6 +232,8 @@ class Tabslify : Application() {
                     PackageManager.DONT_KILL_APP
                 )
             }
+        }.onFailure {
+            AppLog.w("Tabslify", "Komponente ${componentClass.simpleName} konnte nicht synchronisiert werden: ${it.message}", it)
         }
     }
 }

@@ -70,7 +70,7 @@
     <string name="so_bedienst_du_die_private">So bedienst du die Private Cloud:\n\n1. Gib beim Öffnen dein Master-Passwort ein, um den Speicher zu entsperren.\n2. Tippe auf das Plus- bzw. Upload-Symbol, um Dateien vom Gerät hochzuladen.\n3. Tippe eine Datei an, um sie herunterzuladen oder zu öffnen.\n4. Halte eine Datei gedrückt, um sie umzubenennen oder zu löschen.\n\nAlle Inhalte werden mit deinem Master-Passwort verschlüsselt und zwischen deinen Geräten synchronisiert.</string> <!-- app/src/main/java/com/tabslify/core/objects/Config.kt:81 -->
     <string name="so_bedienst_du_den_ki">So bedienst du den KI-Chat:\n\n1. Über das Verlaufs-Symbol öffnest du deine Chats und startest mit + einen neuen Chat.\n2. Tippe unten ins Eingabefeld und schreibe deine Frage.\n3. Über das Drei-Punkte-Menü benennst du den Chat um, hinterlegst eine Anweisung oder löschst ihn.\n4. Lange auf eine Nachricht drücken: kopieren, bearbeiten, löschen oder neu generieren.\n5. Bei Vision-Modellen hängst du über das Bild-Symbol ein Foto an.\n6. Die KI nutzt die letzten Nachrichten des aktuellen Chats als Kontext.</string> <!-- app/src/main/java/com/tabslify/core/objects/Config.kt:82 -->
     <string name="so_bedienst_du_den_browser">So bedienst du den Browser:\n\n1. Gib eine Webadresse in die Adresszeile ein oder einen Suchbegriff.\n2. Bestätige mit Enter / Tippe auf den Öffnen-Button, um die Seite zu laden.</string> <!-- app/src/main/java/com/tabslify/core/objects/Config.kt:83 -->
-    <string name="so_bedienst_du_die_schnellubersicht">So bedienst du die Schnellübersicht:\n\n1. Scrolle durch die Kacheln für Akku-Verlauf, Netzwerk-Infos und Lade-Statistiken.\n2. Tippe eine Kachel an, um Details einzublenden.</string> <!-- app/src/main/java/com/tabslify/core/objects/Config.kt:84 -->
+    <!-- app/src/main/java/com/tabslify/core/objects/Config.kt:84 -->
     <string name="so_bedienst_du_den_passwort">So bedienst du den Passwort-Manager:\n\n1. Tippe auf das Plus-Symbol, um einen neuen Eintrag mit Name, Benutzername, Passwort, URL und Notizen anzulegen.\n2. Über das Zauberstab-Symbol erzeugst du starke Passwörter automatisch.\n3. Optional hinterlegst du pro Eintrag ein 2FA-Secret (QR-Code scannen oder Base32-Schlüssel eingeben) – der 6-stellige Code wird dann alle 30 Sekunden neu erzeugt.\n4. Tippe einen Eintrag an, um Details zu sehen, das Passwort ein-/auszublenden oder es zu kopieren.\n5. Nutze die Suche, um Einträge schnell zu finden.\n\nAlle Passwörter und Schlüssel werden verschlüsselt gespeichert.</string> <!-- app/src/main/java/com/tabslify/core/objects/Config.kt:86 -->
     <string name="so_bedienst_du_das_wetter">So bedienst du das Wetter:\n\n1. Beim ersten Öffnen wird dein Standort abgefragt, um das lokale Wetter zu laden.\n2. Wische seitwärts, um zwischen aktuellem Wetter, Stunden- und Tagesvorhersage zu wechseln.\n3. Ziehe die Ansicht nach unten, um die Daten zu aktualisieren.</string> <!-- app/src/main/java/com/tabslify/core/objects/Config.kt:87 -->
     <string name="so_bedienst_du_den_rekorder">So bedienst du den Rekorder:\n\n1. Tippe auf den Aufnahme-Knopf, um eine Sprachnotiz zu starten.\n2. Tippe erneut, um die Aufnahme zu stoppen und zu speichern.\n3. Tippe eine Aufnahme in der Liste an, um sie abzuspielen.\n4. Halte eine Aufnahme gedrückt, um sie umzubenennen oder zu löschen.\n\nAlle Aufnahmen bleiben lokal auf dem Gerät.</string> <!-- app/src/main/java/com/tabslify/core/objects/Config.kt:89 -->
@@ -268,7 +268,7 @@
     <string name="private_cloud">Private Cloud</string> <!-- app/src/main/java/com/tabslify/core/ui/PrivateTabslifyApp.kt:216 -->
     <string name="ai_tab">AI Tab</string> <!-- app/src/main/java/com/tabslify/core/ui/PrivateTabslifyApp.kt:221 -->
     <string name="browser">Browser</string> <!-- app/src/main/java/com/tabslify/core/ui/PrivateTabslifyApp.kt:226 -->
-    <string name="schnellzugriff">Schnellzugriff</string> <!-- app/src/main/java/com/tabslify/core/ui/PrivateTabslifyApp.kt:231 -->
+    <!-- app/src/main/java/com/tabslify/core/ui/PrivateTabslifyApp.kt:231 -->
     <string name="authenticator">Authenticator</string> <!-- app/src/main/java/com/tabslify/core/ui/PrivateTabslifyApp.kt:244 -->
     <string name="wetter">Wetter</string> <!-- app/src/main/java/com/tabslify/core/ui/PrivateTabslifyApp.kt:249 -->
     <string name="recorder">Recorder</string> <!-- app/src/main/java/com/tabslify/core/ui/PrivateTabslifyApp.kt:286 -->
@@ -1356,35 +1356,31 @@
     <string name="aktueller_code">Aktueller Code: %1$s</string> <!-- app/src/main/java/com/tabslify/tabs/PCManager.kt:340  ||  %1$s=pc.liveCode -->
     <string name="alle_alten_verbindungen_geloscht">Alle alten Verbindungen gelöscht!</string> <!-- app/src/main/java/com/tabslify/tabs/PCManager.kt:357 -->
     <string name="alte_verbindungen_prefs_loschen">Alte Verbindungen &amp; Prefs löschen</string> <!-- app/src/main/java/com/tabslify/tabs/PCManager.kt:363 -->
-    <string name="netzwerk_infos">Netzwerk\nInfos</string> <!-- app/src/main/java/com/tabslify/tabs/QuickSettingsTab.kt:117 -->
-    <string name="display_infos">Display\nInfos</string> <!-- app/src/main/java/com/tabslify/tabs/QuickSettingsTab.kt:118 -->
-    <string name="batterie_info_2">🔋\nBatterie\nInfo</string> <!-- app/src/main/java/com/tabslify/tabs/QuickSettingsTab.kt:124 -->
-    <string name="batterie_diagramm">Batterie\nDiagramm</string> <!-- app/src/main/java/com/tabslify/tabs/QuickSettingsTab.kt:125 -->
-    <string name="uptime">Uptime</string> <!-- app/src/main/java/com/tabslify/tabs/QuickSettingsTab.kt:119 -->
-    <string name="gerate_info">📱\nGeräte\nInfo</string> <!-- app/src/main/java/com/tabslify/tabs/QuickSettingsTab.kt:126 -->
-    <string name="downtime">Downtime</string> <!-- app/src/main/java/com/tabslify/tabs/QuickSettingsTab.kt:132 -->
-    <string name="phys_auflosung_px">📏 Phys. Auflösung: %1$d × %2$d px\n</string> <!-- app/src/main/java/com/tabslify/tabs/QuickSettingsTab.kt:225  ||  %1$s=realWidth, %2$s=realHeight -->
-    <string name="nutzbare_flache_px">📦 Nutzbare Fläche: %1$d × %2$d px\n</string> <!-- app/src/main/java/com/tabslify/tabs/QuickSettingsTab.kt:228  ||  %1$s=usableWidth, %2$s=usableHeight -->
+    <!-- app/src/main/java/com/tabslify/tabs/QuickSettingsTab.kt:117 -->
+    <!-- app/src/main/java/com/tabslify/tabs/QuickSettingsTab.kt:118 -->
+    <!-- app/src/main/java/com/tabslify/tabs/QuickSettingsTab.kt:124 -->
+    <!-- app/src/main/java/com/tabslify/tabs/QuickSettingsTab.kt:125 -->
+    <!-- app/src/main/java/com/tabslify/tabs/QuickSettingsTab.kt:119 -->
+    <!-- app/src/main/java/com/tabslify/tabs/QuickSettingsTab.kt:126 -->
+    <!-- app/src/main/java/com/tabslify/tabs/QuickSettingsTab.kt:132 -->
+    <!-- app/src/main/java/com/tabslify/tabs/QuickSettingsTab.kt:225  ||  %1$s=realWidth, %2$s=realHeight -->
+    <!-- app/src/main/java/com/tabslify/tabs/QuickSettingsTab.kt:228  ||  %1$s=usableWidth, %2$s=usableHeight -->
     <!-- app/src/main/java/com/tabslify/tabs/QuickSettingsTab.kt:232 -->
     <!-- app/src/main/java/com/tabslify/tabs/QuickSettingsTab.kt:233 -->
     <!-- app/src/main/java/com/tabslify/tabs/QuickSettingsTab.kt:234 -->
     <!-- app/src/main/java/com/tabslify/tabs/QuickSettingsTab.kt:235 -->
     <!-- app/src/main/java/com/tabslify/tabs/QuickSettingsTab.kt:236 -->
-    <plurals name="dichte_dpi"> <!-- app/src/main/java/com/tabslify/tabs/QuickSettingsTab.kt:239  ||  %1$s=densityDpi, %2$s=densityStr -->
-        <item quantity="one">🔍 Dichte: %1$d dpi (%2$s)\n</item>
-        <item quantity="other">🔍 Dichte: %1$d dpi (%2$s)\n</item>
-    </plurals>
-    <string name="bildschirmgrose">📐 Bildschirmgröße: %1$s Zoll\n</string> <!-- app/src/main/java/com/tabslify/tabs/QuickSettingsTab.kt:246  ||  %1$s=String.format(Locale.US, "%.1f", diagonalInches) -->
-    <string name="bildschirmgrose_n_a">📐 Bildschirmgröße: N/A\n</string> <!-- app/src/main/java/com/tabslify/tabs/QuickSettingsTab.kt:248 -->
-    <string name="refresh_rate">🔄 Refresh Rate: %1$s Hz\n</string> <!-- app/src/main/java/com/tabslify/tabs/QuickSettingsTab.kt:253  ||  %1$s=String.format(Locale.US, "%.1f", refreshRate) -->
-    <string name="refresh_rate_n_a">🔄 Refresh Rate: N/A\n</string> <!-- app/src/main/java/com/tabslify/tabs/QuickSettingsTab.kt:255 -->
-    <string name="hochformat_0">Hochformat (0°)</string> <!-- app/src/main/java/com/tabslify/tabs/QuickSettingsTab.kt:260 -->
-    <string name="querformat_90">Querformat (90°)</string> <!-- app/src/main/java/com/tabslify/tabs/QuickSettingsTab.kt:261 -->
-    <string name="hochformat_180_umgekehrt">Hochformat (180°, umgekehrt)</string> <!-- app/src/main/java/com/tabslify/tabs/QuickSettingsTab.kt:262 -->
-    <string name="querformat_270_umgekehrt">Querformat (270°, umgekehrt)</string> <!-- app/src/main/java/com/tabslify/tabs/QuickSettingsTab.kt:263 -->
-    <string name="ausrichtung">🧭 Ausrichtung: %1$s\n</string> <!-- app/src/main/java/com/tabslify/tabs/QuickSettingsTab.kt:266  ||  %1$s=orientationStr -->
-    <string name="display_info">🖥️ Display-Info</string> <!-- app/src/main/java/com/tabslify/tabs/QuickSettingsTab.kt:270 -->
-    <string name="auflosung_dichte_grose_refresh_rate">Auflösung, Dichte, Größe, Refresh Rate</string> <!-- app/src/main/java/com/tabslify/tabs/QuickSettingsTab.kt:271 -->
+    <!-- app/src/main/java/com/tabslify/tabs/QuickSettingsTab.kt:246  ||  %1$s=String.format(Locale.US, "%.1f", diagonalInches) -->
+    <!-- app/src/main/java/com/tabslify/tabs/QuickSettingsTab.kt:248 -->
+    <!-- app/src/main/java/com/tabslify/tabs/QuickSettingsTab.kt:253  ||  %1$s=String.format(Locale.US, "%.1f", refreshRate) -->
+    <!-- app/src/main/java/com/tabslify/tabs/QuickSettingsTab.kt:255 -->
+    <!-- app/src/main/java/com/tabslify/tabs/QuickSettingsTab.kt:260 -->
+    <!-- app/src/main/java/com/tabslify/tabs/QuickSettingsTab.kt:261 -->
+    <!-- app/src/main/java/com/tabslify/tabs/QuickSettingsTab.kt:262 -->
+    <!-- app/src/main/java/com/tabslify/tabs/QuickSettingsTab.kt:263 -->
+    <!-- app/src/main/java/com/tabslify/tabs/QuickSettingsTab.kt:266  ||  %1$s=orientationStr -->
+    <!-- app/src/main/java/com/tabslify/tabs/QuickSettingsTab.kt:270 -->
+    <!-- app/src/main/java/com/tabslify/tabs/QuickSettingsTab.kt:271 -->
     <!-- app/src/main/java/com/tabslify/tabs/QuickSettingsTab.kt:293  ||  %1$s=
         Settings.Global.getString(
             context.contentResolver,
@@ -1394,15 +1390,15 @@
     <!-- app/src/main/java/com/tabslify/tabs/QuickSettingsTab.kt:311  ||  %1$s=Build.SUPPORTED_ABIS.joinToString(), %2$s=Build.BOARD, %3$s=Build.BOOTLOADER, %4$s=Build.FINGERPRINT, %5$s=context.resources.displayMetrics.widthPixels, %6$s=context.resources.displayMetrics.heightPixels, %7$s=context.resources.displayMetrics.densityDpi, %8$s=(memInfo.availMem / (1024 * 1024)), %9$s=(memInfo.totalMem / (1024 * 1024)) -->
     <!-- app/src/main/java/com/tabslify/tabs/QuickSettingsTab.kt:321  ||  %1$s=packageInfo.versionName, %2$s=packageInfo.longVersionCode, %3$s=Date(packageInfo.firstInstallTime), %4$s=Date(packageInfo.lastUpdateTime) -->
     <!-- app/src/main/java/com/tabslify/tabs/QuickSettingsTab.kt:352  ||  %1$s=ssid, %2$s=ipAddress, %3$s=macAddress -->
-    <string name="gerate_infos">Geräte-Infos</string> <!-- app/src/main/java/com/tabslify/tabs/QuickSettingsTab.kt:365 -->
-    <string name="zeigt_system_hardware_app_und">Zeigt System-, Hardware-, App- und Netzwerk-Infos an</string> <!-- app/src/main/java/com/tabslify/tabs/QuickSettingsTab.kt:368 -->
-    <string name="system">📱 System</string> <!-- app/src/main/java/com/tabslify/tabs/QuickSettingsTab.kt:373 -->
-    <string name="hardware">⚙️ Hardware</string> <!-- app/src/main/java/com/tabslify/tabs/QuickSettingsTab.kt:374 -->
-    <string name="app">📦 App</string> <!-- app/src/main/java/com/tabslify/tabs/QuickSettingsTab.kt:375 -->
-    <string name="netzwerk">🌐 Netzwerk</string> <!-- app/src/main/java/com/tabslify/tabs/QuickSettingsTab.kt:376 -->
-    <string name="nummer_eingeben">Nummer eingeben</string> <!-- app/src/main/java/com/tabslify/tabs/QuickSettingsTab.kt:406 -->
-    <string name="gespeicherte_nummer">Gespeicherte Nummer: %1$s</string> <!-- app/src/main/java/com/tabslify/tabs/QuickSettingsTab.kt:416  ||  %1$s=currentNumber -->
-    <string name="nummer">Nummer</string> <!-- app/src/main/java/com/tabslify/tabs/QuickSettingsTab.kt:426 -->
+    <!-- app/src/main/java/com/tabslify/tabs/QuickSettingsTab.kt:365 -->
+    <!-- app/src/main/java/com/tabslify/tabs/QuickSettingsTab.kt:368 -->
+    <!-- app/src/main/java/com/tabslify/tabs/QuickSettingsTab.kt:373 -->
+    <!-- app/src/main/java/com/tabslify/tabs/QuickSettingsTab.kt:374 -->
+    <!-- app/src/main/java/com/tabslify/tabs/QuickSettingsTab.kt:375 -->
+    <!-- app/src/main/java/com/tabslify/tabs/QuickSettingsTab.kt:376 -->
+    <!-- app/src/main/java/com/tabslify/tabs/QuickSettingsTab.kt:406 -->
+    <!-- app/src/main/java/com/tabslify/tabs/QuickSettingsTab.kt:416  ||  %1$s=currentNumber -->
+    <!-- app/src/main/java/com/tabslify/tabs/QuickSettingsTab.kt:426 -->
     <string name="verbinden">Verbinden</string> <!-- app/src/main/java/com/tabslify/tabs/RemoteDesktopTab.kt:1057 -->
     <string name="vollbild">Vollbild</string> <!-- app/src/main/java/com/tabslify/tabs/RemoteDesktopTab.kt:1311 | MaterialScreen.kt:1084 -->
     <string name="berechtigungen_standort_immer_erlauben">Berechtigungen -&gt; Standort -&gt; Immer erlauben</string> <!-- app/src/main/java/com/tabslify/tabs/WeatherTab.kt:415 -->
@@ -1844,7 +1840,7 @@
     <!-- app/src/main/java/com/tabslify/tabs/school/MaterialScreen.kt:384 -->
     <string name="ocr_fehlgeschlagen">OCR fehlgeschlagen</string> <!-- app/src/main/java/com/tabslify/tabs/school/MaterialScreen.kt:408 -->
     <!-- app/src/main/java/com/tabslify/tabs/school/MaterialScreen.kt:413  ||  %1$s=rawText -->
-    <string name="summary_fehlgeschlagen">Summary fehlgeschlagen</string> <!-- app/src/main/java/com/tabslify/tabs/school/MaterialScreen.kt:443 -->
+    <!-- app/src/main/java/com/tabslify/tabs/school/MaterialScreen.kt:443 -->
     <string name="mochtest_du_wirklich_deine_ai">Möchtest du wirklich deine AI Zusammenfassung neu generieren?</string> <!-- app/src/main/java/com/tabslify/tabs/school/MaterialScreen.kt:478 -->
     <string name="die_jetzige_geht_dabei_verloren">Die jetzige geht dabei verloren</string> <!-- app/src/main/java/com/tabslify/tabs/school/MaterialScreen.kt:479 -->
     <string name="fach_erstellen">Fach erstellen</string> <!-- app/src/main/java/com/tabslify/tabs/school/MaterialScreen.kt:486 -->
@@ -3043,13 +3039,6 @@
     <string name="im_chat_oeffnen">Im AI-Chat öffnen</string>
     <string name="chat_geoeffnet">Wird im AI-Chat geöffnet</string>
 
-    <string name="commandcode_widget_label">CommandCode Monatslimit</string>
-    <string name="commandcode_widget_over">%1$s über Pace</string>
-    <string name="commandcode_widget_under">%1$s unter Pace</string>
-    <string name="commandcode_widget_error">Nicht verfügbar</string>
-    <string name="commandcode_widget_expired">Cookie abgelaufen</string>
-    <string name="commandcode_widget_blocked">Server blockiert die Anfrage</string>
-    <string name="commandcode_widget_loading">Lade …</string>
     <string name="usage_ring_label_default">Verbrauch</string>
     <string name="usage_ring_description">%1$s: %2$s %% verbraucht</string>
     <string name="usage_ring_description_pace">%1$s: %2$s %% gegenüber Pace</string>
@@ -3059,7 +3048,6 @@
     <string name="lamp_widget_label_gaming">Lampe (Gaming-Modus)</string>
     <string name="widget_chevron" translatable="false">›</string>
     <string name="hose_widget_label">Lichtschläuche</string>
-    <string name="shutter_widget_label">Rollläden</string>
     <string name="shutter_widget_up">Rollläden hochfahren</string>
     <string name="shutter_widget_down">Rollläden runterfahren</string>
     <string name="shutter_widget_percent">%1$d %%</string>
@@ -3603,7 +3591,10 @@
     <string name="vocabulary">Wörterbuch</string>
     <string name="vocabulary_import">Wörterbuch einlesen</string>
     <string name="vocabulary_empty_hint">Noch kein Wörterbuch eingelesen</string>
-    <string name="vocabulary_entries">%1$d Einträge</string>
+    <plurals name="vocabulary_entries">
+        <item quantity="one">%1$d Eintrag</item>
+        <item quantity="other">%1$d Einträge</item>
+    </plurals>
     <string name="vocabulary_search_hint">Wort suchen (Latein oder Deutsch)</string>
     <string name="vocabulary_all">Alle</string>
     <string name="vocabulary_tip">Wort eintippen, um im Wörterbuch zu suchen</string>
@@ -3623,16 +3614,22 @@
     <string name="vocabulary_choose_pages">Seiten wählen</string>
     <string name="vocabulary_photo">Foto</string>
     <string name="vocabulary_name">Name des Wörterbuchs</string>
-    <string name="vocabulary_page_count">%1$d Seiten ausgewählt</string>
+    <plurals name="vocabulary_page_count">
+        <item quantity="one">%1$d Seite ausgewählt</item>
+        <item quantity="other">%1$d Seiten ausgewählt</item>
+    </plurals>
     <string name="vocabulary_start">Einlesen</string>
-    <string name="vocabulary_progress">Seite %1$d von %2$d</string>
+    <string name="vocabulary_progress" tools:ignore="PluralsCandidate">Seite %1$d von %2$d</string>
     <string name="vocabulary_cancel">Abbrechen</string>
     <string name="vocabulary_import_empty">Es wurden keine Einträge erkannt.</string>
     <string name="vocabulary_register_info">Es gibt nur einen Grundwortschatz – neue Seiten werden zu ihm hinzugefügt.</string>
     <string name="vocabulary_register">Grundwortschatz</string>
     <string name="vocabulary_lesson">Lernwortschatz</string>
     <string name="vocabulary_finished">Wörterbuch gespeichert</string>
-    <string name="vocabulary_finished_text">%1$d Einträge übernommen.</string>
+    <plurals name="vocabulary_finished_text">
+        <item quantity="one">%1$d Eintrag übernommen.</item>
+        <item quantity="other">%1$d Einträge übernommen.</item>
+    </plurals>
     <string name="vocabulary_notices">Auffällige Seiten</string>
     <string name="vocabulary_open">Öffnen</string>
     <string name="link_vorschau_laden">Vorschau wird geladen …</string>

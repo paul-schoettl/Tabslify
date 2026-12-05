@@ -28,10 +28,11 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
-import com.tabslify.core.objects.Config
-import com.tabslify.core.objects.prvt
 import com.tabslify.core.functions.EXTRA_VOICE_START
 import com.tabslify.core.functions.startVoiceRecordingNow
+import com.tabslify.core.logging.Log
+import com.tabslify.core.objects.Config
+import com.tabslify.core.objects.prvt
 import com.tabslify.core.ui.AppColorScheme
 import com.tabslify.core.ui.LandingPageOrApp
 import com.tabslify.core.ui.SharedViewModel
@@ -39,8 +40,6 @@ import com.tabslify.core.ui.TextPrimary
 import com.tabslify.core.ui.Typography
 import com.tabslify.core.update.ApkUpdater
 import com.tabslify.inactive.ChatService
-import com.tabslify.quicksettingsfunctions.BatteryFeature
-import com.tabslify.quicksettingsfunctions.startBatteryWorker
 import com.tabslify.services.QuietHoursNotificationService
 import com.tabslify.tabs.pendingApkmUri
 import com.tabslify.tabs.virustotal.pendingVirusTotalReport
@@ -115,7 +114,9 @@ class MainActivity : FragmentActivity() {
 
         val appPrefs = getSharedPreferences("app_prefs", MODE_PRIVATE)
         if (QuietHoursNotificationService.isEnabled(this)) {
-            runCatching { QuietHoursNotificationService.ensureRunning(this) }
+            runCatching { QuietHoursNotificationService.ensureRunning(this) }.onFailure {
+                Log.w("MainActivity", "QHNS konnte nicht gestartet werden: ${it.message}", it)
+            }
         }
 
         if (prvt()) {
@@ -124,16 +125,17 @@ class MainActivity : FragmentActivity() {
             val wasPlayingPodcast = musicPrefs.getBoolean("was_playing_podcast", false)
 
             if (wasPlayingMusic || wasPlayingPodcast) {
-                runCatching { com.tabslify.services.MediaPlayerService.startMusicService(this) }
+                runCatching { com.tabslify.services.MediaPlayerService.startMusicService(this) }.onFailure {
+                    Log.w("MainActivity", "Medienwiedergabe konnte nicht fortgesetzt werden: ${it.message}", it)
+                }
             }
 
             val masterEnabled = appPrefs.getBoolean("services_master", true)
             if (masterEnabled) {
-                runCatching { ChatService.startService(this) }
-
-                if (BatteryFeature.ENABLED && appPrefs.getBoolean("service_battery", true)) {
-                    runCatching { startBatteryWorker(this) }
+                runCatching { ChatService.startService(this) }.onFailure {
+                    Log.w("MainActivity", "Chat-Dienst konnte nicht gestartet werden: ${it.message}", it)
                 }
+
             }
         }
 
@@ -180,7 +182,9 @@ class MainActivity : FragmentActivity() {
         super.onResume()
         lifecycleScope.launch(Dispatchers.IO) { ApkUpdater.deleteLocalIfInstalled(this@MainActivity) }
         if (QuietHoursNotificationService.isEnabled(this)) {
-            runCatching { QuietHoursNotificationService.ensureRunning(this) }
+            runCatching { QuietHoursNotificationService.ensureRunning(this) }.onFailure {
+                Log.w("MainActivity", "QHNS konnte nicht gestartet werden: ${it.message}", it)
+            }
         }
     }
 

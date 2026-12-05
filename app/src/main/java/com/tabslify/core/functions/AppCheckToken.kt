@@ -1,8 +1,8 @@
 package com.tabslify.core.functions
 
-import com.tabslify.core.logging.Log
 import com.google.firebase.Firebase
 import com.google.firebase.appcheck.appCheck
+import com.tabslify.core.logging.Log
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 

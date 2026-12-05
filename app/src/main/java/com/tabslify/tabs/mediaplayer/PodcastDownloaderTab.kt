@@ -7,7 +7,6 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.widget.Toast
 import androidx.compose.animation.core.LinearEasing
-import com.tabslify.core.logging.Log
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -78,22 +77,25 @@ import com.tabslify.core.functions.isUnseenPodcastEpisode
 import com.tabslify.core.functions.loadCachedNewEpisodes
 import com.tabslify.core.functions.loadDownloadedPodcastFiles
 import com.tabslify.core.functions.loadDownloadedPodcastUrls
-import com.tabslify.core.functions.loadPodcastCompletions
 import com.tabslify.core.functions.loadPendingPodcastDownloads
+import com.tabslify.core.functions.loadPodcastCompletions
 import com.tabslify.core.functions.loadPodcastSeenAt
 import com.tabslify.core.functions.markPodcastEpisodeDownloaded
 import com.tabslify.core.functions.markPodcastSeen
 import com.tabslify.core.functions.podcastCheckIsFresh
-import com.tabslify.core.functions.podcastDownloadPrefs
 import com.tabslify.core.functions.podcastDestDir
+import com.tabslify.core.functions.podcastDownloadPrefs
 import com.tabslify.core.functions.podcastEpisodeFileName
 import com.tabslify.core.functions.podcastFavPrefs
 import com.tabslify.core.functions.readPodcastEpisodes
 import com.tabslify.core.functions.runPodcastCheck
 import com.tabslify.core.functions.syncPodcastProgress
+import com.tabslify.core.logging.Log
 import com.tabslify.core.objects.Config
+import com.tabslify.core.ui.Accent
 import com.tabslify.core.ui.AlertDialogTabslify
 import com.tabslify.core.ui.FeedCard
+import com.tabslify.core.ui.TextTertiary
 import com.tabslify.services.MediaPlayerService
 import com.tabslify.tabs.mediaplayer.song_downloader_backend.data.DownloadRepositoryImpl
 import com.tabslify.tabs.mediaplayer.song_downloader_backend.domain.DownloadState
@@ -112,8 +114,6 @@ import org.json.JSONObject
 import java.io.File
 import java.time.Instant
 import kotlin.time.Duration.Companion.milliseconds
-import com.tabslify.core.ui.Accent
-import com.tabslify.core.ui.TextTertiary
 
 data class PodcastFeed(
     val title: String,
@@ -242,6 +242,9 @@ fun PodcastTab() {
         onDispose {
             if (engineInUse[0] !== httpClient) {
                 runCatching { httpClient.close() }
+                    .onFailure {
+                        Log.w("PodcastDownloaderTab", "HTTP-Client konnte nicht geschlossen werden", it)
+                    }
             }
         }
     }
@@ -311,7 +314,7 @@ fun PodcastTab() {
         if (!hasPendingDownloads) return@LaunchedEffect
         val appContext = context.applicationContext
         while (true) {
-            val (progress, finished) =
+            val [progress, finished] =
                 queryPodcastDownloadProgress(appContext, pendingDownloadIds.toMap())
             activeDownloads = progress
             if (finished.isNotEmpty()) {
@@ -548,7 +551,7 @@ fun PodcastTab() {
         )
     }
 
-    episodeToDelete?.let { (audioUrl, title) ->
+    episodeToDelete?.let { [audioUrl, title] ->
         AlertDialogTabslify(
             onConfirm = {
                 scope.launch { removeDownloadedEpisode(audioUrl, title) }

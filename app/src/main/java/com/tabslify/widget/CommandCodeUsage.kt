@@ -1,8 +1,8 @@
 package com.tabslify.widget
 
 import android.content.Context
-import com.tabslify.core.logging.Log
 import androidx.core.content.edit
+import com.tabslify.core.logging.Log
 import com.tabslify.core.objects.Config
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -17,7 +17,7 @@ class CookieExpiredException(message: String) : Exception(message)
 
 class CommandCodeBlockedException(message: String) : Exception(message)
 
-class CommandCodeServerException(val status: Int, message: String) : Exception(message)
+class CommandCodeServerException(message: String) : Exception(message)
 
 data class CommandCodeUsage(
     val planId: String,
@@ -68,9 +68,9 @@ object CommandCodeUsageRepository {
         accounts.map { account -> loadAccount(context, account, offline) }
     }
 
-    private suspend fun resolveAccounts(context: Context): List<String> {
+    private fun resolveAccounts(context: Context): List<String> {
         val fetched = PcUsageClient.fetchAccounts(context)
-        if (fetched != null && fetched.isNotEmpty()) return fetched
+        if (!fetched.isNullOrEmpty()) return fetched
         val cached = PcUsageClient.knownAccounts(context)
         if (cached.isNotEmpty()) return cached
         return listOf("default")
@@ -136,7 +136,7 @@ object CommandCodeUsageRepository {
         val creditsRoot = JSONObject(creditsText)
         val credits = creditsRoot.optJSONObject("credits") ?: creditsRoot
         if (!credits.has("monthlyCredits") && !credits.has("monthlyCreditsGranted")) {
-            throw CommandCodeServerException(0, "unerwartete Antwort")
+            throw CommandCodeServerException("unerwartete Antwort")
         }
         val granted = credits.optDouble("monthlyCreditsGranted", 0.0)
         val remaining = credits.optDouble("monthlyCredits", 0.0)
@@ -175,7 +175,7 @@ object CommandCodeUsageRepository {
         CommandCodeUsage(planId, used, cap, pct, pacePct, offlineDays)
     }
 
-    private suspend fun refreshCookieFromPc(context: Context, account: String): String {
+    private fun refreshCookieFromPc(context: Context, account: String): String {
         val fresh = PcUsageClient.fetchCookie(context, account)?.let { sanitizeCookie(it) }.orEmpty()
         if (fresh.isNotEmpty()) {
             writeCookie(context, account, fresh)
@@ -252,14 +252,14 @@ object CommandCodeUsageRepository {
             connection.readTimeout = 10_000
             connection.setRequestProperty("Accept", "application/json")
             connection.setRequestProperty("User-Agent", USER_AGENT)
-            headers.forEach { (name, value) -> connection.setRequestProperty(name, value) }
+            headers.forEach { [name, value] -> connection.setRequestProperty(name, value) }
             val code = connection.responseCode
             if (code == 401) throw CookieExpiredException("HTTP 401")
             if (code == 403) throw CommandCodeBlockedException("HTTP 403")
             if (code !in 200..299) {
                 val body = connection.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
                 val detail = runCatching { JSONObject(body).optString("message") }.getOrNull().orEmpty()
-                throw CommandCodeServerException(code, detail.ifEmpty { "HTTP $code" })
+                throw CommandCodeServerException(detail.ifEmpty { "HTTP $code" })
             }
             return connection.inputStream.bufferedReader().use { it.readText() }
         } finally {
@@ -270,7 +270,7 @@ object CommandCodeUsageRepository {
     private fun overlap(ranges: List<Pair<Long, Long>>, from: Long, to: Long): Long {
         if (to <= from) return 0L
         var total = 0L
-        for ((rangeFrom, rangeTo) in ranges) {
+        for ([rangeFrom, rangeTo] in ranges) {
             val start = maxOf(from, rangeFrom)
             val end = minOf(to, rangeTo)
             if (end > start) total += end - start

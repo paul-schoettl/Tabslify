@@ -57,7 +57,7 @@ fun PoseOverlay(
         val boneWidth = 5.dp.toPx()
         val glowWidth = 14.dp.toPx()
 
-        PoseLandmarks.CONNECTIONS.forEach { (startIndex, endIndex) ->
+        PoseLandmarks.CONNECTIONS.forEach { [startIndex, endIndex] ->
             val start = pointOf(startIndex)
             val end = pointOf(endIndex)
 

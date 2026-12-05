@@ -6,6 +6,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.tabslify.R
 import com.tabslify.core.objects.prvt
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -161,9 +162,9 @@ class StudyUploadViewModel(application: Application) : AndroidViewModel(applicat
                     notice = notice,
                     error = if (items.isEmpty()) app.getString(R.string.study_no_items) else null,
                 )
-                runCatching {
-                    StudyRepository.updateProjectStatus(project.id, if (items.isEmpty()) "draft" else "ready")
-                }
+                StudyRepository.updateProjectStatus(project.id, if (items.isEmpty()) "draft" else "ready")
+            } catch (error: CancellationException) {
+                throw error
             } catch (error: Exception) {
                 _state.value = _state.value.copy(
                     busy = false,

@@ -203,6 +203,9 @@ fun ApkmInstallerTabContent(uri: Uri, onDone: () -> Unit) {
                         installer.install(current, selected) { confirmIntent ->
                             installStatusText = bitteBestaetiigenMsg
                             runCatching { context.startActivity(confirmIntent) }
+                                .onFailure {
+                                    installer.log("❌ Installationsdialog konnte nicht geöffnet werden: ${it.message}")
+                                }
                         }
                     }
                 } catch (_: TimeoutCancellationException) {
@@ -395,7 +398,7 @@ private fun ReadyContent(
             selectedApks.any { it.kind == ApkKind.BASE } &&
             (!mismatch || signatureAcknowledged)
 
-        val (btnLabel, btnColors) = when {
+        val [btnLabel, btnColors] = when {
             needsInstallPermission -> stringResource(R.string.erst_quelle_erlauben) to listOf(Color.Gray, Color.DarkGray)
             mismatch && !signatureAcknowledged -> stringResource(R.string.signaturrisiko_bestatigen) to listOf(Color.Gray, Color.DarkGray)
             mismatch -> stringResource(R.string.trotz_signaturkonflikt_installieren) to listOf(ErrorRed, AccentDim)

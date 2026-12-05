@@ -1,15 +1,16 @@
 package com.tabslify.tabs.exploretab
 
-import android.content.Context
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.content.Context
 import androidx.core.app.NotificationCompat
 import com.tabslify.R
 import com.tabslify.core.functions.errorInsert
 import com.tabslify.core.objects.tNotify
 import com.tabslify.core.ui.FeatureToggle
 import com.tabslify.core.ui.isFeatureEnabled
+import kotlinx.coroutines.CancellationException
 import java.time.Instant
 import java.time.LocalDate
 
@@ -78,7 +79,7 @@ fun reportExploreMaintenanceError(where: String, e: Throwable) {
 }
 
 suspend fun logExploreStallEvent(repo: ExploreRepository, staleMs: Long) {
-    runCatching {
+    try {
         repo.logTrackerEvent(
             TrackerEvent(
                 timestamp = System.currentTimeMillis(),
@@ -88,5 +89,9 @@ suspend fun logExploreStallEvent(repo: ExploreRepository, staleMs: Long) {
                 detail = "kein Punkt seit ${staleMs / 60_000} min"
             )
         )
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        reportExploreMaintenanceError("logExploreStallEvent", e)
     }
 }

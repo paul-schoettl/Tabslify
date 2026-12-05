@@ -4,6 +4,7 @@ import android.app.NotificationManager
 import android.content.Context
 import android.text.Html
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -38,7 +39,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -70,13 +70,13 @@ import com.mikepenz.markdown.m3.Markdown
 import com.mikepenz.markdown.m3.markdownColor
 import com.mikepenz.markdown.m3.markdownTypography
 import com.tabslify.R
+import com.tabslify.core.TabNavigationViewModel
 import com.tabslify.core.functions.errorInsert
 import com.tabslify.core.functions.isNetworkFailure
 import com.tabslify.core.objects.Config
 import com.tabslify.core.objects.cancelOrphanedEmailNotifications
 import com.tabslify.core.objects.emailNotificationId
 import com.tabslify.core.objects.prvt
-import com.tabslify.core.TabNavigationViewModel
 import com.tabslify.core.ui.Accent
 import com.tabslify.core.ui.AccentSoft
 import com.tabslify.core.ui.AlertDialogTabslify
@@ -112,6 +112,7 @@ import java.text.SimpleDateFormat
 import java.time.Instant
 import java.util.Date
 import java.util.Locale
+import kotlin.time.Duration.Companion.milliseconds
 
 @Suppress("PropertyName")
 @Serializable
@@ -211,7 +212,7 @@ private suspend fun requestGmailDelete(account: String, uid: String): GmailDelet
                 else -> isNetworkFailure(e)
             }
             if (!retryable || attempt == 2) throw e
-            delay(700L * (attempt + 1))
+            delay((700L * (attempt + 1)).milliseconds)
         }
     }
     throw lastError ?: IllegalStateException("Löschen im Gmail-Postfach fehlgeschlagen")
@@ -333,7 +334,7 @@ fun GmailTabContent(
         val target = pendingEmailOpen ?: return@LaunchedEffect
         if (appliedEmailOpen == target) return@LaunchedEffect
         if (selectedEmail != null) return@LaunchedEffect
-        val (account, uid) = target
+        val [account, uid] = target
         val match = allEmails.find { it.account == account && it.id == uid } ?: return@LaunchedEffect
         svm.markEmailOpenApplied(target)
         selectedEmail = match

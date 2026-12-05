@@ -40,10 +40,6 @@ class SharedViewModel : ViewModel() {
         _pendingTikTokOpen.value = convId
     }
 
-    fun clearPendingTikTokOpen() {
-        _pendingTikTokOpen.value = null
-    }
-
     private val _pendingAiSession = MutableStateFlow<String?>(null)
     val pendingAiSession = _pendingAiSession
 

@@ -1,8 +1,5 @@
 package com.tabslify.privatetabslifyapp
 
-import com.tabslify.R
-import com.tabslify.core.logging.Log
-
 import android.Manifest
 import android.content.Context
 import android.graphics.Bitmap
@@ -50,13 +47,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.rememberAsyncImagePainter
+import com.tabslify.R
+import com.tabslify.core.logging.Log
 import com.tabslify.core.objects.Config
 import io.github.jan.supabase.storage.Storage
 import kotlinx.coroutines.Dispatchers
@@ -132,7 +131,7 @@ fun FileIcon(
         }
     } else {
         val ext = fileName.substringAfterLast('.', "").lowercase()
-        val (icon, tint) = when (ext) {
+        val [icon, tint] = when (ext) {
             "apk" -> Icons.Default.Settings to Color(0xFF3DDC84)
             "pdf" -> Icons.Default.Description to Color.Red
             "mp4", "avi", "mkv", "mov" -> Icons.Default.Movie to Color(0xFFFF6B6B)

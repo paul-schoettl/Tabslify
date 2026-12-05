@@ -6,12 +6,12 @@ import android.net.Uri
 import android.os.DeadObjectException
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
-import com.tabslify.core.logging.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.RemoteInput
-import com.tabslify.R
 import com.tabslify.BuildConfig
+import com.tabslify.R
 import com.tabslify.core.functions.ExactAlarms
+import com.tabslify.core.logging.Log
 import com.tabslify.core.objects.Config.BLOCKED_MESSAGES
 import com.tabslify.core.objects.Config.NOTIFICATION_PORT
 import com.tabslify.core.objects.NotificationRepository
@@ -180,8 +180,7 @@ class WhatsAppNotificationListener : NotificationListenerService() {
 
         fun cancelExternalNotificationByKey(key: String): Boolean {
             val svc = instance?.get() ?: return false
-            if (!svc.listenerConnected) return false
-            return try {
+            return svc.listenerConnected && try {
                 val exists = svc.activeNotifications?.any { it.key == key } == true
                 if (exists) {
                     svc.cancelNotification(key)

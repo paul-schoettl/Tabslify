@@ -46,6 +46,7 @@ class MixWidgetRefreshWorker(
         } finally {
             MixWidgetStore.setRefreshing(app, false)
             runCatching { MixWidgetRenderer.push(app) }
+                .onFailure { Log.w(TAG, "Widget konnte nicht aktualisiert werden: ${it.message}") }
         }
     }
 

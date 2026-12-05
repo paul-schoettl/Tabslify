@@ -44,9 +44,9 @@ import com.tabslify.tabs.ridetracking.data.RidePoint
 import com.tabslify.tabs.ridetracking.data.RidePointFilter
 import com.tabslify.tabs.ridetracking.data.RideRecorderState
 import com.tabslify.tabs.ridetracking.data.RideRepository
-import com.tabslify.tabs.ridetracking.data.RideStatus
 import com.tabslify.tabs.ridetracking.data.TrackPoint
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -60,6 +60,7 @@ import kotlinx.coroutines.launch
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
+import kotlin.time.Duration.Companion.milliseconds
 
 enum class RideStartResult {
     STARTED,
@@ -72,7 +73,7 @@ enum class RideStartResult {
 class RideActivityReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val result = ActivityRecognitionResult.extractResult(intent) ?: return
-        RideRecorder.onActivityResult(context, result)
+        RideRecorder.onActivityResult(result)
     }
 }
 
@@ -210,7 +211,11 @@ object RideRecorder {
             rideId = id,
             mode = requestedMode
         )
-        ioScope.launch { runCatching { repository?.createRide(row) } }
+        ioScope.launch {
+            runRideOperation("Fahrt konnte nicht angelegt werden") {
+                repository?.createRide(row)
+            }
+        }
 
         val intent = Intent(app, RideTrackingService::class.java).apply {
             action = RideCommand.ACTION_START
@@ -229,7 +234,7 @@ object RideRecorder {
         }
     }
 
-    fun pause(context: Context, automatic: Boolean = false) {
+    fun pause(automatic: Boolean = false) {
         if (_state.value.status != RIDE_STATUS_RECORDING) return
         accumulate()
         lastTickAt = System.currentTimeMillis()
@@ -248,7 +253,7 @@ object RideRecorder {
         applyLocationProfile(force = true)
     }
 
-    fun resume(context: Context, automatic: Boolean = false) {
+    fun resume(automatic: Boolean = false) {
         if (_state.value.status != RIDE_STATUS_PAUSED) return
         if (manualPaused && automatic) return
         accumulate()
@@ -296,7 +301,7 @@ object RideRecorder {
         addEvent(RIDE_EVENT_START)
         registerLocationUpdates(app)
         registerActivityUpdates(app)
-        startTicker(app)
+        startTicker()
         persistSummary()
     }
 
@@ -316,11 +321,7 @@ object RideRecorder {
         }
     }
 
-    fun onLocationResult(context: Context, location: Location) {
-        handleLocation(context.applicationContext, location)
-    }
-
-    fun onActivityResult(context: Context, result: ActivityRecognitionResult) {
+    fun onActivityResult(result: ActivityRecognitionResult) {
         val most = result.mostProbableActivity
         val now = System.currentTimeMillis()
         lastActivityAt = now
@@ -377,11 +378,11 @@ object RideRecorder {
     @SuppressLint("MissingPermission")
     private fun registerLocationUpdates(context: Context) {
         if (locationCallback != null) return
-        val callback = locationCallback ?: object : LocationCallback() {
+        val callback = object : LocationCallback() {
             override fun onLocationResult(result: LocationResult) {
-                result.locations.forEach { handleLocation(context, it) }
+                result.locations.forEach { handleLocation(it) }
                 if (result.locations.isEmpty()) {
-                    result.lastLocation?.let { handleLocation(context, it) }
+                    result.lastLocation?.let { handleLocation(it) }
                 }
             }
         }
@@ -402,9 +403,16 @@ object RideRecorder {
     private fun stopLocationUpdates() {
         val callback = locationCallback ?: return
         appContext?.let { context ->
-            runCatching {
+            try {
                 LocationServices.getFusedLocationProviderClient(context)
                     .removeLocationUpdates(callback)
+                    .addOnFailureListener {
+                        AppLog.w(TAG, "Location-Updates konnten nicht beendet werden")
+                    }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                AppLog.w(TAG, "Location-Updates konnten nicht beendet werden")
             }
         }
         locationCallback = null
@@ -434,24 +442,31 @@ object RideRecorder {
     private fun stopActivityUpdates() {
         val pending = activityPendingIntent ?: return
         appContext?.let { context ->
-            runCatching {
+            try {
                 ActivityRecognition.getClient(context).removeActivityUpdates(pending)
+                    .addOnFailureListener {
+                        AppLog.w(TAG, "Activity-Recognition konnte nicht beendet werden")
+                    }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                AppLog.w(TAG, "Activity-Recognition konnte nicht beendet werden")
             }
         }
         activityPendingIntent = null
     }
 
-    private fun startTicker(context: Context) {
+    private fun startTicker() {
         tickerJob?.cancel()
         tickerJob = mainScope?.launch {
             while (isActive) {
-                delay(TICK_MS)
-                tick(context)
+                delay(TICK_MS.milliseconds)
+                tick()
             }
         }
     }
 
-    private fun tick(context: Context) {
+    private fun tick() {
         val now = System.currentTimeMillis()
         if (_state.value.active) {
             accumulate(now)
@@ -503,7 +518,7 @@ object RideRecorder {
         )
     }
 
-    private fun handleLocation(context: Context, location: Location) {
+    private fun handleLocation(location: Location) {
         val now = if (location.time > 0L) location.time else System.currentTimeMillis()
         updateAccuracy(location.accuracy, now)
         if (location.accuracy > MAX_ACCURACY_METERS) return
@@ -650,7 +665,7 @@ object RideRecorder {
         if (now - slowSince >= AUTO_PAUSE_AFTER_MS &&
             distanceMeters - slowStartDistance < AUTO_PAUSE_MOVEMENT_M
         ) {
-            pause(appContext ?: return, automatic = true)
+            pause(automatic = true)
         }
     }
 
@@ -667,7 +682,7 @@ object RideRecorder {
             return
         }
         if (now - fastSince >= AUTO_RESUME_AFTER_MS) {
-            resume(appContext ?: return, automatic = true)
+            resume(automatic = true)
         }
     }
 
@@ -706,10 +721,19 @@ object RideRecorder {
         if (!force && profile == currentProfile) return
         val context = appContext ?: return
         currentProfile = profile
-        runCatching {
+        try {
             val client = LocationServices.getFusedLocationProviderClient(context)
-            client.removeLocationUpdates(callback)
+            client.removeLocationUpdates(callback).addOnFailureListener {
+                AppLog.w(TAG, "Location-Profil konnte nicht aktualisiert werden")
+            }
             client.requestLocationUpdates(buildRequest(profile), callback, Looper.getMainLooper())
+                .addOnFailureListener {
+                    AppLog.w(TAG, "Location-Profil konnte nicht aktualisiert werden")
+                }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            AppLog.w(TAG, "Location-Profil konnte nicht aktualisiert werden")
         }
         _state.value = _state.value.copy(batteryProfile = profile)
     }
@@ -720,16 +744,19 @@ object RideRecorder {
         pendingPoints.clear()
         lastFlushAt = System.currentTimeMillis()
         ioScope.launch {
-            runCatching { repository?.addPoints(points) }
+            runRideOperation("Fahrtpunkte konnten nicht gespeichert werden") {
+                repository?.addPoints(points)
+            }
             points.forEach { point ->
-                runCatching { exploreRepository?.ingestTile(point.lat, point.lon) }
+                runRideOperation("Explore-Kachel konnte nicht aktualisiert werden") {
+                    exploreRepository?.ingestTile(point.lat, point.lon)
+                }
             }
         }
         persistSummary()
     }
 
     private fun persistSummary() {
-        val id = rideId ?: return
         val base = rideRow ?: return
         val now = System.currentTimeMillis()
         val updated = base.copy(
@@ -747,7 +774,9 @@ object RideRecorder {
         )
         rideRow = updated
         ioScope.launch {
-            runCatching { repository?.updateRide(updated) }
+            runRideOperation("Fahrtstatus konnte nicht gespeichert werden") {
+                repository?.updateRide(updated)
+            }
         }
     }
 
@@ -756,7 +785,7 @@ object RideRecorder {
         val now = System.currentTimeMillis()
         rideRow = rideRow?.copy(updatedAt = now)
         ioScope.launch {
-            runCatching {
+            runRideOperation("Fahrtereignis konnte nicht gespeichert werden") {
                 repository?.addEvent(
                     RideEvent(rideId = id, timestamp = now, type = type, detail = detail)
                 )
@@ -808,13 +837,15 @@ object RideRecorder {
 
             addEvent(RIDE_EVENT_STOP)
             ioScope.launch {
-                runCatching {
+                runRideOperation("Fahrt konnte nicht abgeschlossen werden") {
                     if (baseRow != null && repository?.ride(id) == null) {
                         repository?.createRide(baseRow)
                     }
                     repository?.addPoints(pending)
                     pending.forEach { point ->
-                        runCatching { exploreRepository?.ingestTile(point.lat, point.lon) }
+                        runRideOperation("Explore-Kachel konnte nicht aktualisiert werden") {
+                            exploreRepository?.ingestTile(point.lat, point.lon)
+                        }
                     }
                     val allPoints = repository?.pointsForRide(id).orEmpty()
                     val splits = RideMetrics.computeSplits(allPoints, id)
@@ -846,6 +877,19 @@ object RideRecorder {
             }
         } finally {
             busy.set(false)
+        }
+    }
+
+    private suspend fun runRideOperation(
+        operation: String,
+        block: suspend () -> Unit
+    ) {
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AppLog.e(TAG, "$operation (${e.javaClass.simpleName})")
         }
     }
 }

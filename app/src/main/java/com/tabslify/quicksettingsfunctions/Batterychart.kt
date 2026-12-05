@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
-import com.tabslify.core.logging.Log
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -65,6 +64,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.tabslify.R
 import com.tabslify.core.activities.Tabslify.Companion.appScope
+import com.tabslify.core.logging.Log
 import com.tabslify.core.objects.Config
 import com.tabslify.core.objects.Config.client
 import com.tabslify.core.objects.prvt
@@ -136,7 +136,7 @@ object BatteryDataRepository {
     }
 
     private fun migrateLegacyPrefs(file: File) {
-        runCatching {
+        try {
             val prefs = context.getSharedPreferences("battery_data", Context.MODE_PRIVATE)
             val old = prefs.getString("samples", null)
             if (!old.isNullOrEmpty()) {
@@ -147,6 +147,8 @@ object BatteryDataRepository {
                     prefs.edit { remove("samples") }
                 }
             }
+        } catch (e: Exception) {
+            Log.e("BatteryData", "Migration alter Batteriesamples fehlgeschlagen", e)
         }
     }
 
@@ -249,18 +251,22 @@ object BatteryDataRepository {
 
     private fun appendSample(sample: BatterySample) {
         synchronized(fileLock) {
-            runCatching {
+            try {
                 sampleFile().appendText(json.encodeToString(sample) + "\n")
+            } catch (e: Exception) {
+                Log.e("BatteryData", "Batteriesample konnte nicht gespeichert werden", e)
             }
         }
     }
 
     private fun writeAllSamples(samples: List<BatterySample>) {
         synchronized(fileLock) {
-            runCatching {
+            try {
                 sampleFile().writeText(
                     samples.joinToString("\n") { json.encodeToString(it) } + "\n"
                 )
+            } catch (e: Exception) {
+                Log.e("BatteryData", "Batteriesamples konnten nicht gespeichert werden", e)
             }
         }
     }

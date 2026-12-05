@@ -3,8 +3,8 @@ package com.tabslify.tabs
 import android.media.MediaCodec
 import android.media.MediaFormat
 import android.os.SystemClock
-import com.tabslify.core.logging.Log
 import android.view.Surface
+import com.tabslify.core.logging.Log
 import java.io.Closeable
 import java.io.DataInputStream
 import java.io.DataOutputStream
@@ -59,7 +59,25 @@ data class StreamdStatistics(
     val bytes: Long = 0
 )
 
-private data class Outgoing(val type: Int, val data: ByteArray)
+private data class Outgoing(val type: Int, val data: ByteArray) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (javaClass != other?.javaClass) return false
+
+        other as Outgoing
+
+        if (type != other.type) return false
+        if (!data.contentEquals(other.data)) return false
+
+        return true
+    }
+
+    override fun hashCode(): Int {
+        var result = type
+        result = 31 * result + data.contentHashCode()
+        return result
+    }
+}
 
 class StreamdClient(
     private val host: String,
@@ -107,7 +125,12 @@ class StreamdClient(
     ) {
         val previous = worker
         if (previous?.isAlive == true) {
-            runCatching { previous.join(600) }
+            try {
+                previous.join(600)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return
+            }
             if (previous.isAlive) return
         }
         running = true
@@ -207,7 +230,9 @@ class StreamdClient(
                 decoder.configure(format, surface, null, 0)
                 decoder.start()
             } catch (e: Exception) {
-                runCatching { decoder.release() }
+                runCatching { decoder.release() }.onFailure {
+                    Log.w(STREAMD_TAG, "[STREAM] Decoder-Freigabe fehlgeschlagen: ${it.message}", it)
+                }
                 codec = null
                 throw IOException(
                     if (cfg.codec == 2) "CODEC_HEVC" else (e.message ?: "Decoder-Konfiguration fehlgeschlagen"),

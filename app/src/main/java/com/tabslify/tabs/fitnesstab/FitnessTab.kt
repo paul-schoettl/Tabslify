@@ -57,8 +57,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.tabslify.R
-import com.tabslify.core.objects.Config
 import com.tabslify.core.TabNavigationViewModel
+import com.tabslify.core.objects.Config
 import com.tabslify.core.ui.Accent
 import com.tabslify.core.ui.AccentDim
 import com.tabslify.core.ui.AlertDialogTabslify

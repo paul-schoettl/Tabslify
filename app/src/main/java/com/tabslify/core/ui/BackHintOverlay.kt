@@ -2,7 +2,6 @@ package com.tabslify.core.ui
 
 import android.content.Context
 import androidx.activity.compose.BackHandler
-import androidx.core.content.edit
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -43,6 +42,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.edit
 import com.tabslify.R
 
 private const val UI_PREFS = "tabslify_ui"

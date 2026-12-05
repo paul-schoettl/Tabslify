@@ -1,10 +1,10 @@
 package com.tabslify.tabs.school.study
 
 import android.content.Context
-import androidx.core.content.edit
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.net.Uri
+import androidx.core.content.edit
 import com.tabslify.core.objects.Config
 import com.tabslify.core.objects.prvt
 import io.github.jan.supabase.auth.auth
@@ -15,8 +15,6 @@ import io.github.jan.supabase.storage.storage
 import io.ktor.client.statement.bodyAsText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.decodeFromString
-import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -318,7 +316,7 @@ object StudyRepository {
         }
     }
 
-    suspend fun loadLatestSnapshot(context: Context): StudyPlanResponse? {
+    suspend fun loadLatestSnapshot(): StudyPlanResponse? {
         ensurePrivate()
         val project = loadLatestProject() ?: return null
         return loadSnapshot(project.id)
@@ -342,11 +340,6 @@ object StudyRepository {
         ensurePrivate()
         val raw = prefs(context).getString(SNAPSHOT_KEY, null) ?: return null
         return runCatching { json.decodeFromString<StudySnapshot>(raw) }.getOrNull()
-    }
-
-    fun clearCache(context: Context) {
-        ensurePrivate()
-        prefs(context).edit { remove(SNAPSHOT_KEY) }
     }
 
     suspend fun markAssignmentDone(assignmentId: String): Boolean {

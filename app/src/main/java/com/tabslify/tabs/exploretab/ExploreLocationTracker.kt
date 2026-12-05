@@ -5,7 +5,6 @@ import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
-import androidx.core.content.edit
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.Location
@@ -15,10 +14,10 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.net.wifi.WifiInfo
 import android.net.wifi.WifiManager
-import android.os.Build
 import android.os.Looper
 import androidx.annotation.StringRes
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
@@ -60,6 +59,7 @@ import java.time.Instant
 import java.util.concurrent.CancellationException
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
+import kotlin.time.Duration.Companion.milliseconds
 
 enum class TrackerStatus(@StringRes val labelRes: Int) {
     STOPPED_HOME(R.string.tracker_status_stopped_home),
@@ -117,7 +117,6 @@ class ExploreGeofenceReceiver : BroadcastReceiver() {
                 errorInsertLocal(
                     "ExploreTracker",
                     "GeofenceReceiver - ENTER",
-                    Instant.now().toString(),
                     "LOG"
                 )
                 ExploreLocationTracker.onGeofenceEnter(context)
@@ -127,7 +126,6 @@ class ExploreGeofenceReceiver : BroadcastReceiver() {
                 errorInsertLocal(
                     "ExploreTracker",
                     "GeofenceReceiver - EXIT",
-                    Instant.now().toString(),
                     "LOG"
                 )
                 ExploreLocationTracker.onGeofenceExit(context)
@@ -291,7 +289,13 @@ object ExploreLocationTracker {
             return
         }
         setPresence(appCtx, PRESENCE_OUTSIDE)
-        runCatching { com.tabslify.widget.LampWidgetSync.reportOff(appCtx, "explore_verlassen") }
+        try {
+            com.tabslify.widget.LampWidgetSync.reportOff(appCtx, "explore_verlassen")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            errorInsertLocal("ExploreTracker", "LampWidgetSync reportOff fehlgeschlagen: ${e.message}", "WARN")
+        }
     }
 
     private fun presence(context: Context): String? =
@@ -336,7 +340,7 @@ object ExploreLocationTracker {
 
     private fun swallowedByCooldown(enter: Boolean): Boolean {
         val now = System.currentTimeMillis()
-        if (!enter || lastGeofenceEnter == enter || now - lastGeofenceTransitionAt >= GEOFENCE_TRANSITION_COOLDOWN_MS) {
+        if (!enter || lastGeofenceEnter || now - lastGeofenceTransitionAt >= GEOFENCE_TRANSITION_COOLDOWN_MS) {
             lastGeofenceEnter = enter
             lastGeofenceTransitionAt = now
             return false
@@ -509,7 +513,7 @@ object ExploreLocationTracker {
             return
         }
 
-        delay(HOME_EXIT_CONFIRM_DELAY_MS)
+        delay(HOME_EXIT_CONFIRM_DELAY_MS.milliseconds)
 
         val confirm = currentHomeFix(appCtx)
         val confirmedOutside = confirm != null &&
@@ -540,7 +544,6 @@ object ExploreLocationTracker {
         errorInsertLocal(
             "ExploreTracker",
             "Verlassen verworfen ($reason): $detail",
-            Instant.now().toString(),
             "LOG"
         )
     }
@@ -565,11 +568,25 @@ object ExploreLocationTracker {
         if (homeSsid.isBlank()) return WifiVerdict.UNKNOWN
         val cm = appCtx.getSystemService(ConnectivityManager::class.java) ?: return WifiVerdict.UNKNOWN
 
-        return withTimeoutOrNull(WIFI_CHECK_TIMEOUT_MS + 2_000L) {
+        return withTimeoutOrNull((WIFI_CHECK_TIMEOUT_MS + 2_000L).milliseconds) {
             suspendCancellableCoroutine { cont ->
                 val lock = Any()
                 var done = false
                 lateinit var callback: ConnectivityManager.NetworkCallback
+                fun unregisterCallback() {
+                    try {
+                        cm.unregisterNetworkCallback(callback)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: IllegalArgumentException) {
+                    } catch (e: Exception) {
+                        errorInsertLocal(
+                            "ExploreTracker",
+                            "WLAN-Prüfung: Callback konnte nicht abgemeldet werden: ${e.message}",
+                            "WARN"
+                        )
+                    }
+                }
                 val complete: (WifiVerdict) -> Unit = { verdict ->
                     val first = synchronized(lock) {
                         if (done) false else {
@@ -578,13 +595,13 @@ object ExploreLocationTracker {
                         }
                     }
                     if (first) {
-                        runCatching { cm.unregisterNetworkCallback(callback) }
+                        unregisterCallback()
                         cont.resume(verdict)
                     }
                 }
 
                 callback = object : ConnectivityManager.NetworkCallback(
-                    ConnectivityManager.NetworkCallback.FLAG_INCLUDE_LOCATION_INFO
+                    FLAG_INCLUDE_LOCATION_INFO
                 ) {
                     override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
                         val wifiInfo = caps.transportInfo as? WifiInfo
@@ -612,7 +629,7 @@ object ExploreLocationTracker {
                 }
 
                 cont.invokeOnCancellation {
-                    runCatching { cm.unregisterNetworkCallback(callback) }
+                    unregisterCallback()
                 }
             }
         } ?: WifiVerdict.UNKNOWN
@@ -808,7 +825,6 @@ object ExploreLocationTracker {
                 errorInsertLocal(
                     "ExploreTracker",
                     "Geofence registriert (radius=%.0f)".format(GEOFENCE_RADIUS),
-                    Instant.now().toString(),
                     "LOG"
                 )
             }
@@ -882,7 +898,7 @@ object ExploreLocationTracker {
 
     @SuppressLint("MissingPermission")
     private suspend fun requestHomeFix(context: Context, timeoutMs: Long): Location? {
-        return withTimeoutOrNull(timeoutMs) {
+        return withTimeoutOrNull(timeoutMs.milliseconds) {
             suspendCancellableCoroutine { cont ->
                 val lock = Any()
                 var resumed = false

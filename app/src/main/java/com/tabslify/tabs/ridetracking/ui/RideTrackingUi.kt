@@ -5,11 +5,11 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -30,15 +30,22 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -46,7 +53,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
@@ -56,9 +68,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.core.net.toUri
+import coil.compose.AsyncImage
 import com.tabslify.R
+import com.tabslify.core.logging.AppLog
 import com.tabslify.core.ui.Accent
 import com.tabslify.core.ui.AlertDialogTabslify
 import com.tabslify.core.ui.BgCard
@@ -73,54 +90,37 @@ import com.tabslify.tabs.fitnesstab.ui.bikeModeIcon
 import com.tabslify.tabs.ridetracking.data.BATTERY_PROFILE_BALANCED
 import com.tabslify.tabs.ridetracking.data.BATTERY_PROFILE_HIGH
 import com.tabslify.tabs.ridetracking.data.BATTERY_PROFILE_SAVER
+import com.tabslify.tabs.ridetracking.data.RIDE_EVENT_AUTO_PAUSE
+import com.tabslify.tabs.ridetracking.data.RIDE_EVENT_PAUSE
 import com.tabslify.tabs.ridetracking.data.RIDE_MODE_BIKE
 import com.tabslify.tabs.ridetracking.data.RIDE_MODE_EBIKE
 import com.tabslify.tabs.ridetracking.data.RIDE_STATUS_FINISHED
 import com.tabslify.tabs.ridetracking.data.RIDE_STATUS_PAUSED
 import com.tabslify.tabs.ridetracking.data.Ride
+import com.tabslify.tabs.ridetracking.data.RideEvent
+import com.tabslify.tabs.ridetracking.data.RideMetrics
+import com.tabslify.tabs.ridetracking.data.RidePhoto
+import com.tabslify.tabs.ridetracking.data.RidePhotoStore
 import com.tabslify.tabs.ridetracking.data.RidePoint
 import com.tabslify.tabs.ridetracking.data.RideRepository
 import com.tabslify.tabs.ridetracking.data.RideSplit
 import com.tabslify.tabs.ridetracking.service.RideRecorder
 import com.tabslify.tabs.ridetracking.service.RideStartResult
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.osmdroid.config.Configuration
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.util.BoundingBox
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.MapView
+import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.Polyline
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Map
-import androidx.compose.material.icons.filled.PhotoCamera
-import androidx.compose.material.icons.filled.PhotoLibrary
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import androidx.core.content.FileProvider
-import coil.compose.AsyncImage
-import com.tabslify.tabs.ridetracking.data.RIDE_EVENT_AUTO_PAUSE
-import com.tabslify.tabs.ridetracking.data.RIDE_EVENT_PAUSE
-import com.tabslify.tabs.ridetracking.data.RideEvent
-import com.tabslify.tabs.ridetracking.data.RideMetrics
-import com.tabslify.tabs.ridetracking.data.RidePhoto
-import com.tabslify.tabs.ridetracking.data.RidePhotoStore
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import org.osmdroid.views.overlay.Marker
-import java.io.File
 import java.util.UUID
 
 private val RideAccent = SuccessGreen
@@ -355,9 +355,9 @@ fun RideTrackingCard(
                         modifier = Modifier.weight(1f)
                     ) {
                         if (state.status == RIDE_STATUS_PAUSED) {
-                            RideRecorder.resume(context)
+                            RideRecorder.resume()
                         } else {
-                            RideRecorder.pause(context)
+                            RideRecorder.pause()
                         }
                     }
                     RideActionButton(
@@ -529,7 +529,7 @@ fun RideStatsScreen(
 
     fun savePhoto(file: File, fallbackTimestamp: Long) {
         scope.launch {
-            val saved = persistRidePhoto(context, repo, rideId, file, points, fallbackTimestamp)
+            val saved = persistRidePhoto(repo, rideId, file, points, fallbackTimestamp)
             if (!saved) {
                 file.delete()
                 errorMessage = resources.getString(R.string.ride_tracking_photo_failed)
@@ -600,8 +600,23 @@ fun RideStatsScreen(
     fun deletePhoto(photo: RidePhoto) {
         scope.launch {
             withContext(Dispatchers.IO) {
-                runCatching { RidePhotoStore.resolve(context, photo).delete() }
-                runCatching { repo.deletePhoto(photo) }
+                try {
+                    val file = RidePhotoStore.resolve(context, photo)
+                    if (file.exists() && !file.delete()) {
+                        AppLog.w("RideTrackingUi", "Fahrtfoto-Datei konnte nicht gelöscht werden")
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    AppLog.w("RideTrackingUi", "Fahrtfoto-Datei konnte nicht gelöscht werden")
+                }
+                try {
+                    repo.deletePhoto(photo)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    AppLog.e("RideTrackingUi", "Fahrtfoto konnte nicht aus der Datenbank gelöscht werden")
+                }
             }
             if (viewingPhoto?.id == photo.id) viewingPhoto = null
         }
@@ -786,7 +801,6 @@ fun RideStatsScreen(
 }
 
 private suspend fun persistRidePhoto(
-    context: android.content.Context,
     repo: RideRepository,
     rideId: String,
     file: File,
@@ -1327,13 +1341,15 @@ private fun RideActionButton(
 }
 
 private fun openRideLocation(context: Context, lat: Double, lon: Double) {
-    runCatching {
+    try {
         context.startActivity(
             Intent(
                 Intent.ACTION_VIEW,
                 "geo:$lat,$lon?q=$lat,$lon".toUri()
             )
         )
+    } catch (_: Exception) {
+        AppLog.w("RideTrackingUi", "Fahrtstandort konnte nicht geöffnet werden")
     }
 }
 

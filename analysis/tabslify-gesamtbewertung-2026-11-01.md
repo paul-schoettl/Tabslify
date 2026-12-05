@@ -46,7 +46,7 @@ Basis: Working Tree `/home/paul/AndroidStudioProjects/Cloud1`, Backup unter `../
 - Fehler werden verschluckt: `GmailTab.kt:159-173` kompletter Sync-Trigger in `catch (_: Exception) { }`; `PasswordStorage.kt:72-78` löscht bei jedem Entschlüsselungsfehler die Master-Passwort-Datei; alle 6 Room-DBs nutzen `fallbackToDestructiveMigration(true)`.
 - Copy-Paste: Fade-in-Block 5×, `resolveSecret` 3× wortgleich, `API_PORT = 8886` 3×, DCIM-Download 3×, Deep-Link-Mapping doppelt und divergent (`LandingPage.kt:372` vs. `:451`), Retry-Schleife 4× in `HandyLampClient.kt`.
 - Magic Numbers: 3.675 `dp`/`sp`-Literale mit 111 Werten, 238 verschiedene Farben, 17 Timeout-Werte, `24*60*60*1000` mehrfach neu erfunden.
-- Namens-/Konsistenzchaos: `WIFI_DIRECT.kt`, `Passwordmanagerscreen.kt`, `spotifydownloader_own`, `MenuItem.Vocabs`, `Config.PLALISTS`, `GET_ACTIVE_PLALIST`, `showNetwerkInfo.kt`.
+- Namens-/Konsistenzchaos: `WIFI_DIRECT.kt`, `Passwordmanagerscreen.kt`, `song_downloader_backend`, `MenuItem.Vocabs`, `Config.PLALISTS`, `GET_ACTIVE_PLALIST`, `showNetwerkInfo.kt`.
 - Halbtoter Code: `inactive/ChatService.kt` wird aus `MainActivity.kt:134` gestartet; `ImageProviderActivity` ist exported; `core/functions/ImageCompression.kt` ist leer.
 - Demo-Code in Produktion: `Tabslify.kt:158-162`; `fetchAndRun` führt remote aus Supabase geladenes JavaScript per Rhino aus, getriggert per FCM, Fehler verschluckt.
 - Manifest: `usesCleartextTraffic="true"` global, 39 Permissions, `minSdk 35`, `versionCode 1`.

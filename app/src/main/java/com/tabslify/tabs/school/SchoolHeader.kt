@@ -182,13 +182,13 @@ fun SchoolHeader(
                             savedSets.map { it to true } +
                                     recentMaterials.map { it to false }
                             )
-                        .sortedByDescending { (item, isSet) ->
+                        .sortedByDescending { [item, isSet] ->
                             if (isSet) (item as VokabelSet).lastUsed
                             else (item as RecentMaterial).lastUsed
                         }
                         .take(3)
 
-                    items(combined) { (item, isSet) ->
+                    items(combined) { [item, isSet] ->
                         if (isSet) QuickSetCard(item as VokabelSet, onClick = { onOpenSet(item) })
                         else QuickMaterialCard(
                             item as RecentMaterial,

@@ -1,7 +1,5 @@
 package com.tabslify.tabs
 
-import com.tabslify.core.logging.Log
-
 import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
@@ -95,8 +93,10 @@ import coil.disk.DiskCache
 import coil.memory.MemoryCache.Builder
 import com.tabslify.R
 import com.tabslify.core.TabNavigationViewModel
+import com.tabslify.core.logging.Log
 import com.tabslify.core.objects.prvt
 import com.tabslify.core.ui.PloppingButton
+import com.tabslify.core.ui.TextTertiary
 import com.tabslify.core.ui.gruen
 import com.tabslify.privatetabslifyapp.getVideoFirstFrame
 import com.tabslify.privatetabslifyapp.isVideoFile
@@ -110,7 +110,6 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import kotlin.math.abs
 import kotlin.time.Duration.Companion.milliseconds
-import com.tabslify.core.ui.TextTertiary
 
 data class LocalFileInfo(
     val file: File,
@@ -368,7 +367,7 @@ fun OtherBucketViewer(
                     "Videos" to stringResource(R.string.videos),
                     "Bilder" to stringResource(R.string.bilder),
                     "Favoriten" to stringResource(R.string.favoriten)
-                ).forEach { (filter, filterLabel) ->
+                ).forEach { [filter, filterLabel] ->
                     val suffix = when (filter) {
                         "Alle" -> fileList.size
                         "Videos" -> fileList.count { it.isVideo }
@@ -664,7 +663,7 @@ fun OtherBucketViewer(
                 FloatingActionButton(
                     onClick = {
                         scope.launch {
-                            val (success, fail) = exportAllFiles(context, fileList)
+                            val [success, fail] = exportAllFiles(context, fileList)
                             val msg = when {
                                 fail == 0 -> dateienExportiert.format(success)
                                 success == 0 -> exportFehlgeschlagen
@@ -699,7 +698,7 @@ fun OtherBucketViewer(
             }
         }
 
-        uploadProgress?.let { (current, total) ->
+        uploadProgress?.let { [current, total] ->
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -742,7 +741,7 @@ fun OtherBucketViewer(
         }
     }
 
-    uploadMessageParams?.let { (successCount, failCount) ->
+    uploadMessageParams?.let { [successCount, failCount] ->
         val message = when {
             failCount == 0 -> pluralStringResource(
                 R.plurals.alle_dateien_gespeichert,

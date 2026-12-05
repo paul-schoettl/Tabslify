@@ -90,6 +90,17 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.edit
 import com.tabslify.R
+import com.tabslify.core.ui.Accent
+import com.tabslify.core.ui.AccentDim
+import com.tabslify.core.ui.AccentViolet
+import com.tabslify.core.ui.AccentVioletDim
+import com.tabslify.core.ui.BgCard
+import com.tabslify.core.ui.BgDeep
+import com.tabslify.core.ui.BgSurface
+import com.tabslify.core.ui.SuccessGreen
+import com.tabslify.core.ui.TextPrimary
+import com.tabslify.core.ui.TextSecondary
+import com.tabslify.core.ui.TextTertiary
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -105,17 +116,6 @@ import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
 import java.util.UUID
-import com.tabslify.core.ui.Accent
-import com.tabslify.core.ui.AccentDim
-import com.tabslify.core.ui.AccentViolet
-import com.tabslify.core.ui.AccentVioletDim
-import com.tabslify.core.ui.BgCard
-import com.tabslify.core.ui.BgDeep
-import com.tabslify.core.ui.BgSurface
-import com.tabslify.core.ui.SuccessGreen
-import com.tabslify.core.ui.TextPrimary
-import com.tabslify.core.ui.TextSecondary
-import com.tabslify.core.ui.TextTertiary
 
 @Serializable
 data class CalendarEntry(

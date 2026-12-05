@@ -8,6 +8,7 @@
         android:shortcutLongLabel="@string/shortcut_weather_long"
         android:icon="@drawable/app_icon_foreground_inset">
 
+        <!--suppress AndroidDomInspection, AndroidDomInspection -->droidDomInspection -->droidDomInspection -->droidDomInspection -->
         <intent
             android:action="android.intent.action.VIEW"
             android:targetPackage="com.paluss1122.tabslify.private"

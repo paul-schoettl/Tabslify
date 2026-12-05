@@ -100,8 +100,6 @@ class PushUpCounter(
     var calibrationProgress = 0f
         private set
 
-    val calibrationRemainingMs: Long = 0L
-
     @Synchronized
     fun reset() {
         extensionWindow.clear()

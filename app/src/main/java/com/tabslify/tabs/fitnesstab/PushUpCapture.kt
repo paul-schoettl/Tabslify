@@ -7,8 +7,8 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.os.Build
 import com.tabslify.BuildConfig
+import com.tabslify.core.logging.AppLog
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.BufferedWriter
 import java.io.File
@@ -439,7 +439,7 @@ class PushUpCaptureRecorder(
     private fun stopInternal(detail: String) {
         val output = writer
         if (output != null) {
-            runCatching {
+            try {
                 val line = PushUpCaptureLine(
                     type = "event",
                     event = PushUpCaptureEvent(
@@ -452,6 +452,8 @@ class PushUpCaptureRecorder(
                 output.newLine()
                 output.flush()
                 output.close()
+            } catch (e: Exception) {
+                AppLog.w("PushUpCapture", "Aufzeichnung konnte nicht abgeschlossen werden: ${e.message}", e)
             }
         }
         writer = null

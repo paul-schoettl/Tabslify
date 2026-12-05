@@ -284,7 +284,7 @@ class MediaPlayerService : MediaSessionService() {
         val nowPlayingSignal: StateFlow<Long> = _nowPlayingSignal.asStateFlow()
 
         private fun publishStateChange() {
-            _nowPlayingSignal.value = _nowPlayingSignal.value + 1L
+            _nowPlayingSignal.value += 1L
         }
 
         fun ensureServiceIsRunning(context: Context) {
@@ -353,7 +353,7 @@ class MediaPlayerService : MediaSessionService() {
                 return
             }
 
-            completedPodcasts.forEachIndexed { i, (path, name) ->
+            completedPodcasts.forEachIndexed { i, [path, name] ->
                 val deleteBase = Intent(context, MediaPlayerService::class.java)
                 deleteBase.action = ACTION_DELETE_SINGLE + path.hashCode()
                 deleteBase.setPackage(context.packageName)
@@ -3056,7 +3056,7 @@ class MediaPlayerService : MediaSessionService() {
         updateNotification()
         serviceScope.launch {
             val resolvedUrl = resolveRedirect(url)
-            val (episodeTitle, showName) = resolveStreamMeta(url)
+            val [episodeTitle, showName] = resolveStreamMeta(url)
             if (isServiceDestroyed) return@launch
 
             currentStreamName = when {

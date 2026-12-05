@@ -5,12 +5,11 @@ import android.content.Intent
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import com.tabslify.R
+import com.tabslify.core.logging.Log
 import com.tabslify.core.objects.prvt
-import com.tabslify.quiethoursnotificationhelper.stopAllSyncServices
-import com.tabslify.quicksettingsfunctions.BatteryFeature
 import com.tabslify.quicksettingsfunctions.ChargingTrackerService
-import com.tabslify.quicksettingsfunctions.startBatteryWorker
 import com.tabslify.quicksettingsfunctions.stopBatteryWorker
+import com.tabslify.quiethoursnotificationhelper.stopAllSyncServices
 import com.tabslify.services.QuietHoursNotificationService
 import com.tabslify.services.WhatsAppNotificationListener
 import com.tabslify.tabs.exploretab.ExploreLocationTracker
@@ -75,7 +74,7 @@ enum class ServiceToggle(
 
     fun isAvailable(): Boolean {
         if (requiresPrvt && !prvt()) return false
-        if (requiresBatteryFeature && !BatteryFeature.ENABLED) return false
+        if (requiresBatteryFeature) return false
         return true
     }
 }
@@ -142,7 +141,7 @@ enum class FeatureToggle(
 }
 
 fun servicePrefs(context: Context) =
-    context.getSharedPreferences(APP_PREFS_NAME, Context.MODE_PRIVATE)
+    context.getSharedPreferences(APP_PREFS_NAME, Context.MODE_PRIVATE)!!
 
 fun readServiceToggle(context: Context, toggle: ServiceToggle): Boolean = when (toggle) {
     ServiceToggle.MEDIA_ANALYTICS -> context
@@ -169,7 +168,7 @@ fun ensureServiceToggleDefaults(context: Context) {
 fun writeServiceToggleStates(context: Context, states: Map<ServiceToggle, Boolean>) {
     val prefs = servicePrefs(context)
     prefs.edit {
-        states.forEach { (toggle, enabled) ->
+        states.forEach { [toggle, enabled] ->
             if (toggle != ServiceToggle.MEDIA_ANALYTICS) putBoolean(toggle.prefKey, enabled)
         }
     }
@@ -195,15 +194,11 @@ fun applyServiceToggleStates(
     applyService(
         context,
         ChargingTrackerService::class.java,
-        states[ServiceToggle.CHARGING] == true && master && BatteryFeature.ENABLED,
+        false,
         notificationAllowed
     )
 
-    if (BatteryFeature.ENABLED && master && states[ServiceToggle.BATTERY] == true) {
-        startBatteryWorker(context)
-    } else {
-        stopBatteryWorker(context)
-    }
+    stopBatteryWorker(context)
 }
 
 fun readFeatureToggle(context: Context, feature: FeatureToggle): Boolean =
@@ -228,19 +223,25 @@ fun ensureFeatureToggleDefaults(context: Context) {
 fun writeFeatureToggleStates(context: Context, states: Map<FeatureToggle, Boolean>) {
     val prefs = servicePrefs(context)
     prefs.edit {
-        states.forEach { (feature, enabled) -> putBoolean(feature.prefKey, enabled) }
+        states.forEach { [feature, enabled] -> putBoolean(feature.prefKey, enabled) }
     }
 }
 
 fun applyFeatureToggleStates(context: Context, states: Map<FeatureToggle, Boolean>) {
     if (states[FeatureToggle.EXPLORE] != true) {
-        runCatching { ExploreLocationTracker.stop(context) }
+        runCatching { ExploreLocationTracker.stop(context) }.onFailure {
+            Log.w("ServiceToggles", "Standortverfolgung konnte nicht beendet werden: ${it.message}", it)
+        }
     }
     if (states[FeatureToggle.RIDE_TRACKING] != true) {
-        runCatching { RideRecorder.stop(context) }
+        runCatching { RideRecorder.stop(context) }.onFailure {
+            Log.w("ServiceToggles", "Fahrtaufzeichnung konnte nicht beendet werden: ${it.message}", it)
+        }
     }
     if (states[FeatureToggle.LOCAL_NETWORK] != true) {
-        runCatching { stopAllSyncServices(context) }
+        runCatching { stopAllSyncServices(context) }.onFailure {
+            Log.w("ServiceToggles", "Synchronisierungsdienste konnten nicht beendet werden: ${it.message}", it)
+        }
     }
 }
 

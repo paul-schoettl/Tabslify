@@ -74,6 +74,7 @@ import com.journeyapps.barcodescanner.BarcodeCallback
 import com.journeyapps.barcodescanner.BarcodeResult
 import com.journeyapps.barcodescanner.DecoratedBarcodeView
 import com.tabslify.R
+import com.tabslify.core.logging.Log
 import com.tabslify.core.functions.errorInsert
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -386,6 +387,13 @@ fun openBiometricEnrollment(context: Context) {
     }
     runCatching { context.startActivity(enroll) }.onFailure {
         runCatching { context.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS)) }
+            .onFailure { fallbackError ->
+                Log.w(
+                    "Authenticator",
+                    "Sicherheitseinstellungen konnten nicht geöffnet werden",
+                    fallbackError
+                )
+            }
     }
 }
 

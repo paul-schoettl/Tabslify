@@ -1,15 +1,15 @@
 package com.tabslify.widget
 
 import android.content.Context
-import com.tabslify.core.logging.Log
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.tabslify.core.functions.errorInsert
-import java.time.Instant
+import com.tabslify.core.logging.Log
 import kotlinx.coroutines.CancellationException
+import java.time.Instant
 
 class HoseWidgetToggleWorker(
     ctx: Context,

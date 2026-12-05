@@ -45,7 +45,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.pluralStringResource
@@ -63,6 +62,7 @@ import com.tabslify.core.ui.AccentVioletDim
 import com.tabslify.core.ui.AlertDialogTabslify
 import com.tabslify.core.ui.BgCard
 import com.tabslify.core.ui.BgSurface
+import com.tabslify.core.ui.ErrorRed
 import com.tabslify.core.ui.OnAccentFill
 import com.tabslify.core.ui.OnAccentFillMuted
 import com.tabslify.core.ui.TextPrimary
@@ -75,7 +75,6 @@ import kotlinx.serialization.json.decodeFromJsonElement
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import com.tabslify.core.ui.ErrorRed
 
 enum class NotenGruppe { GROSS, KLEIN, MUENDLICH }
 
@@ -163,7 +162,7 @@ fun ladeNotenFaecher(prefs: SharedPreferences): List<NotenFach> {
 
 private fun FachRecord.toFach(): NotenFach? {
     val fachName = name.takeIf { it.isNotBlank() } ?: return null
-    val gewichte = gewicht.mapNotNull { (schluessel, wert) ->
+    val gewichte = gewicht.mapNotNull { [schluessel, wert] ->
         NotenGruppe.entries.firstOrNull { it.name == schluessel }?.let { it to wert }
     }.toMap()
     return NotenFach(
@@ -247,12 +246,12 @@ fun NotenScreen(
 
     val aktuellesFach = faecher.firstOrNull { it.name == auswahl }
 
-    val backAction = rememberUpdatedState<() -> Unit>({
+    val backAction = rememberUpdatedState {
         if (aktuellesFach != null) {
             auswahl = null
             filter = null
         } else onBack()
-    })
+    }
     LaunchedEffect(registerBack) {
         registerBack?.invoke(true) { backAction.value() }
     }
@@ -333,7 +332,7 @@ fun NotenScreen(
         )
     }
 
-    eintragZumLoeschen?.let { (fach, eintrag) ->
+    eintragZumLoeschen?.let { [fach, eintrag] ->
         AlertDialogTabslify(
             title = stringResource(R.string.noten_eintrag_loeschen),
             text = stringResource(

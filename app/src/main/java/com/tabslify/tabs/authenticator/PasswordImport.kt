@@ -45,16 +45,16 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.tabslify.R
 import com.tabslify.core.ui.Accent
+import com.tabslify.core.ui.AccentDim
 import com.tabslify.core.ui.BgCard
 import com.tabslify.core.ui.BgDeep
+import com.tabslify.core.ui.BgSurface
+import com.tabslify.core.ui.ErrorRed
+import com.tabslify.core.ui.SuccessGreen
 import com.tabslify.core.ui.TextPrimary
 import com.tabslify.core.ui.TextSecondary
 import kotlinx.coroutines.launch
 import org.json.JSONObject
-import com.tabslify.core.ui.AccentDim
-import com.tabslify.core.ui.BgSurface
-import com.tabslify.core.ui.ErrorRed
-import com.tabslify.core.ui.SuccessGreen
 
 private val S1 = BgDeep
 private val S3 = BgCard
@@ -149,7 +149,7 @@ fun ImportPasswordsDialog(
                     val json =
                         context.contentResolver.openInputStream(uri)?.bufferedReader()?.readText()
                             ?: ""
-                    val (passwords, totpList, skipped) = parseBitwardenExport(json)
+                    val [passwords, totpList, skipped] = parseBitwardenExport(json)
 
                     var pwInserted = 0
                     var pwUpdated = 0

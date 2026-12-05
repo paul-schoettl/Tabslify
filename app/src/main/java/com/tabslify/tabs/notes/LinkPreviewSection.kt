@@ -87,7 +87,7 @@ fun NoteLinkPreviewSection(
             stale.map { url -> async { url to fetchLinkPreview(url) } }.awaitAll()
         }
         saveLinkPreviews(context, results.map { it.second })
-        results.forEach { (url, record) ->
+        results.forEach { [url, record] ->
             val previous = cached[url]
             val keepPrevious = record.failed && previous != null && !previous.failed
             states[url] = if (keepPrevious) previous.toState() else record.toState()

@@ -18,6 +18,7 @@ import com.tabslify.core.logging.AppLog
 import com.tabslify.tabs.ridetracking.data.RIDE_STATUS_PAUSED
 import com.tabslify.tabs.ridetracking.data.RideRecorderState
 import com.tabslify.tabs.ridetracking.data.RideRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -56,12 +57,12 @@ class RideTrackingService : Service() {
             }
 
             RideCommand.ACTION_PAUSE -> {
-                RideRecorder.pause(this)
+                RideRecorder.pause()
                 refreshNotification(force = true)
             }
 
             RideCommand.ACTION_RESUME -> {
-                RideRecorder.resume(this)
+                RideRecorder.resume()
                 refreshNotification(force = true)
             }
 
@@ -122,9 +123,13 @@ class RideTrackingService : Service() {
         }
         lastNotificationAt = now
         val notification = buildNotification(state)
-        runCatching {
+        try {
             NotificationManagerCompat.from(this)
                 .notify(RideCommand.NOTIFICATION_ID, notification)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AppLog.w("RideTrackingService", "Ride-Benachrichtigung konnte nicht aktualisiert werden: ${e.message}", e)
         }
     }
 

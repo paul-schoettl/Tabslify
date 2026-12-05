@@ -75,7 +75,7 @@ fun mergeLexicon(entries: List<LexiconEntry>): List<LexiconEntry> {
         val key = normalizeLexicon(entry.headword)
         if (key.isEmpty()) return@forEach
         val existing = groups[key]
-        groups[key] = if (existing == null) entry else existing.copy(
+        groups[key] = existing?.copy(
             meanings = (existing.meanings + entry.meanings).distinct(),
             forms = (existing.forms + entry.forms).distinct(),
             relatedWords = (existing.relatedWords + entry.relatedWords).distinct(),
@@ -84,6 +84,7 @@ fun mergeLexicon(entries: List<LexiconEntry>): List<LexiconEntry> {
             source = existing.source ?: entry.source,
             page = existing.page ?: entry.page
         )
+            ?: entry
     }
     return groups.values.mapIndexed { index, entry -> entry.copy(id = index) }
 }
@@ -94,7 +95,7 @@ private fun preview(text: String): String =
 private fun jsonSection(text: String, start: Char, end: Char): String? {
     val from = text.indexOf(start)
     val to = text.lastIndexOf(end)
-    return if (from >= 0 && to > from) text.substring(from, to + 1) else null
+    return if (from in 0..<to) text.substring(from, to + 1) else null
 }
 
 private fun readEntries(array: JSONArray, source: String?, page: Int): List<LexiconEntry> =

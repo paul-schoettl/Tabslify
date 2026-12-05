@@ -31,6 +31,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -44,6 +45,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -69,7 +71,6 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.roundToInt
-import androidx.compose.ui.platform.LocalLocale
 
 @Composable
 fun DashboardScreen(vm: FitnessViewModel, modifier: Modifier = Modifier) {
@@ -147,6 +148,16 @@ private fun GreetingHeader(vm: FitnessViewModel) {
 private fun ProfileDialog(vm: FitnessViewModel) {
     var age by remember { mutableIntStateOf(vm.userAgeYears) }
     var weight by remember { mutableFloatStateOf(vm.userWeightKg) }
+    val ageSliderState = rememberSliderState(
+        value = age.toFloat(),
+        steps = 69,
+        trackRange = 10f..80f
+    )
+    val weightSliderState = rememberSliderState(
+        value = weight,
+        steps = 119,
+        trackRange = 30f..150f
+    )
 
     Dialog(onDismissRequest = { vm.closeProfileDialog() }) {
         Column(
@@ -183,10 +194,11 @@ private fun ProfileDialog(vm: FitnessViewModel) {
                 )
             }
             Slider(
-                value = age.toFloat(),
-                onValueChange = { age = it.roundToInt() },
-                valueRange = 10f..80f,
-                steps = 69,
+                state = ageSliderState,
+                onValueChange = {
+                    age = it.roundToInt()
+                    ageSliderState.value = age.toFloat()
+                },
                 colors = SliderDefaults.colors(
                     thumbColor = Accent,
                     activeTrackColor = Accent
@@ -208,10 +220,11 @@ private fun ProfileDialog(vm: FitnessViewModel) {
                 )
             }
             Slider(
-                value = weight,
-                onValueChange = { weight = it },
-                valueRange = 30f..150f,
-                steps = 119,
+                state = weightSliderState,
+                onValueChange = {
+                    weight = it
+                    weightSliderState.value = it
+                },
                 colors = SliderDefaults.colors(
                     thumbColor = Accent,
                     activeTrackColor = Accent

@@ -1,12 +1,12 @@
 package com.tabslify.tabs.tiktok
 
-import java.io.ByteArrayOutputStream
-import java.util.zip.GZIPOutputStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.ByteArrayOutputStream
+import java.util.zip.GZIPOutputStream
 
 class TikTokStreakTest {
 
@@ -63,10 +63,50 @@ class TikTokStreakTest {
         assertEquals(191, push.counter)
     }
 
+    @Test
+    fun conversationMetadataExposesReadState() {
+        val read = TikTokProto.parse(initResponseWithConversation(conversation(maxIndex = 42, readIndex = 42)))
+        val unread = TikTokProto.parse(initResponseWithConversation(conversation(maxIndex = 42, readIndex = 39)))
+
+        assertEquals(0, read.convMeta.getValue(CONVERSATION).unread)
+        assertEquals(3, unread.convMeta.getValue(CONVERSATION).unread)
+    }
+
+    @Test
+    fun markReadRequestUsesWebCommandTimestampAndUnreadCounts() {
+        val meta = TikTokConvMeta(
+            convId = CONVERSATION,
+            convType = 1,
+            convShortId = 2,
+            ticket = "",
+            maxIndex = 42,
+            readIndex = 39
+        )
+
+        val request = TikTokProto.buildMarkReadRequest(
+            emptyMap(),
+            "device",
+            meta,
+            readMessageTimestampUs = 1_796_465_088_805_000L,
+            conversationUnreadCount = 3,
+            totalUnreadCount = 5
+        )
+
+        val description = TikTokProto.describeFrame(request)
+        assertTrue(description.contains(".1 = 604"))
+        assertTrue(description.contains(".2 = 1"))
+        assertTrue(description.contains("8.604.4 = 1796465088805000"))
+        assertTrue(description.contains("8.604.5 = 3"))
+        assertTrue(description.contains("8.604.6 = 5"))
+    }
+
     private fun initResponse(vararg messages: ByteArray): ByteArray {
         val payload = messages.fold(ByteArray(0)) { all, message -> all + bytesField(1, message) }
         return bytesField(6, bytesField(203, payload))
     }
+
+    private fun initResponseWithConversation(conversation: ByteArray): ByteArray =
+        bytesField(6, bytesField(203, bytesField(2, conversation)))
 
     private fun sceneMessage(scene: String, timestamp: Long): ByteArray = message(timestamp = timestamp, scene = scene)
 
@@ -75,6 +115,13 @@ class TikTokStreakTest {
         val commandBody = varintField(1, command.toLong()) + bytesField(2, value)
         return message(timestamp = timestamp, contentPb = bytesField(200, commandBody))
     }
+
+    private fun conversation(maxIndex: Long, readIndex: Long): ByteArray =
+        stringField(1, CONVERSATION) +
+            varintField(2, 1) +
+            varintField(3, 1) +
+            varintField(11, maxIndex) +
+            bytesField(51, varintField(17, readIndex))
 
     private fun message(
         timestamp: Long,

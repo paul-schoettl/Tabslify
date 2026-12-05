@@ -13,13 +13,6 @@ data class TrackPoint(
     val source: String = "FUSED"
 )
 
-data class RideDetail(
-    val ride: Ride,
-    val points: List<RidePoint>,
-    val splits: List<RideSplit>,
-    val photos: List<RidePhoto> = emptyList()
-)
-
 object RideStatus {
     const val IDLE = "IDLE"
 }

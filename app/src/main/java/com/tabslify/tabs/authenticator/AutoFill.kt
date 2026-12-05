@@ -18,18 +18,18 @@ import android.service.autofill.SaveCallback
 import android.service.autofill.SaveInfo
 import android.service.autofill.SaveRequest
 import android.text.InputType
-import com.tabslify.core.logging.Log
 import android.view.autofill.AutofillId
 import android.view.autofill.AutofillValue
 import android.view.inputmethod.InlineSuggestionsRequest
 import android.widget.RemoteViews
 import android.widget.inline.InlinePresentationSpec
 import androidx.autofill.inline.v1.InlineSuggestionUi
+import androidx.core.content.edit
 import androidx.core.net.toUri
 import com.tabslify.R
+import com.tabslify.core.logging.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
-import androidx.core.content.edit
 
 class TabslifyAutofillService : AutofillService() {
 

@@ -365,7 +365,7 @@ private fun StudyItemAddDialog(
 private fun StudyKindToggle(kind: String, onChange: (String) -> Unit) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf("vocab" to R.string.study_vocab, "text_section" to R.string.study_text_section)
-            .forEach { (value, label) ->
+            .forEach { [value, label] ->
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))

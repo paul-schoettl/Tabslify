@@ -113,17 +113,6 @@ data class StudyAssignmentDto(
 )
 
 @Serializable
-data class StudyItemStatsDto(
-    @SerialName("item_id") val itemId: String = "",
-    val repetitions: Int = 0,
-    @SerialName("interval_days") val intervalDays: Int = 0,
-    val lapses: Int = 0,
-    val streak: Int = 0,
-    @SerialName("last_score") val lastScore: Float? = null,
-    @SerialName("next_due_date") val nextDueDate: String? = null,
-)
-
-@Serializable
 data class StudySourceResultDto(
     @SerialName("source_id") val sourceId: String = "",
     @SerialName("page_index") val pageIndex: Int = 1,

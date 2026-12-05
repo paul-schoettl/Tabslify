@@ -42,7 +42,7 @@ object ExploreActivityBridge {
     }
 
     private suspend fun segmentsForDay(repo: ExploreRepository, day: LocalDate): List<Segment> {
-        val (dayStart, dayEnd) = dayBounds(day)
+        val [dayStart, dayEnd] = dayBounds(day)
         val points = repo.pointsForDay(dayStart, dayEnd)
         if (points.isNotEmpty()) return ExploreSegmentBuilder.build(points).first
         return repo.segmentsBetween(dayStart, dayEnd)

@@ -105,7 +105,7 @@ class PushUpSignalExtractorV3 {
         var candidateScene = false
         if (lastTorsoLength > 1e-4f && torsoLength > 1e-4f) {
             val ratio = torsoLength / lastTorsoLength
-            if (ratio < SCENE_RATIO_MIN || ratio > SCENE_RATIO_MAX) candidateScene = true
+            if (ratio !in SCENE_RATIO_MIN..SCENE_RATIO_MAX) candidateScene = true
         }
         if (shoulderJump > SCENE_JUMP) candidateScene = true
         if (candidateScene) {
@@ -267,11 +267,9 @@ class PushUpSignalExtractorV3 {
         val shoulderId = shoulderIndex(side)
         val elbowId = elbowIndex(side)
         val wristId = wristIndex(side)
-        val hipId = hipIndex(side)
         val shoulder = image.getOrNull(shoulderId)
         val elbow = image.getOrNull(elbowId)
         val wrist = image.getOrNull(wristId)
-        val hip = image.getOrNull(hipId)
         val shoulderWorld = world.getOrNull(shoulderId)
         val elbowWorld = world.getOrNull(elbowId)
         val wristWorld = world.getOrNull(wristId)
@@ -538,9 +536,6 @@ class PushUpSignalExtractorV3 {
 
     private fun wristIndex(side: Side) =
         if (side == Side.LEFT) PoseLandmarks.LEFT_WRIST else PoseLandmarks.RIGHT_WRIST
-
-    private fun hipIndex(side: Side) =
-        if (side == Side.LEFT) PoseLandmarks.LEFT_HIP else PoseLandmarks.RIGHT_HIP
 
     private fun empty(timestampMs: Long, issue: PushUpBlockReason): PushUpFrameSignalsV3 =
         PushUpFrameSignalsV3(

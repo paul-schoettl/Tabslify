@@ -5,6 +5,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
+import com.tabslify.core.logging.Log
 import com.tabslify.core.functions.Id3Tags
 import com.tabslify.core.functions.SongHashtags
 import com.tabslify.core.objects.Config
@@ -47,6 +48,7 @@ class DownloadRepositoryImpl(
 ) : DownloadRepository {
 
     private companion object {
+        const val TAG = "DownloadRepository"
         const val SONGS_BUCKET = "songs"
         const val QUEUE_TIMEOUT_MS = 180_000L
         const val POLL_INTERVAL_MS = 2_000L
@@ -281,8 +283,12 @@ class DownloadRepositoryImpl(
         String.format(Locale.GERMANY, "%.1f", value / 1024.0 / 1024.0)
 
     private suspend fun deleteStoredFile(path: String) {
-        runCatching {
+        try {
             Config.client.storage.from(SONGS_BUCKET).delete(listOf(path))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Temporäre Datei konnte nicht gelöscht werden: ${e.message}", e)
         }
     }
 

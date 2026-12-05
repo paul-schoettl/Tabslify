@@ -12,15 +12,15 @@ import android.net.wifi.WifiInfo
 import android.net.wifi.WifiManager
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
+import com.tabslify.core.logging.Log
 import com.tabslify.quiethoursnotificationhelper.laptopName
 import com.tabslify.quiethoursnotificationhelper.resolveSyncSecret
 import com.tabslify.tabs.authenticator.TotpGenerator
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlin.time.Duration.Companion.milliseconds
-import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.decodeFromJsonElement
@@ -30,6 +30,7 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
 import kotlin.coroutines.resume
+import kotlin.time.Duration.Companion.milliseconds
 
 @Serializable
 data class StreamProfile(
@@ -70,7 +71,7 @@ object StreamdProfile {
         val list = elements.mapNotNull { element ->
             runCatching { profileJson.decodeFromJsonElement<StreamProfile>(element) }.getOrNull()
         }
-        return if (list.isEmpty()) listOf(StreamProfile()) else list
+        return list.ifEmpty { listOf(StreamProfile()) }
     }
 
     fun selection(context: Context): Int {
@@ -179,9 +180,11 @@ suspend fun streamStartVpn(
                 .setPackage("com.wireguard.android")
                 .putExtra("tunnel", tunnel)
         )
-        withTimeoutOrNull(timeoutMs) { ready.await() } != null
+        withTimeoutOrNull(timeoutMs.milliseconds) { ready.await() } != null
     } finally {
-        runCatching { cm.unregisterNetworkCallback(callback) }
+        runCatching { cm.unregisterNetworkCallback(callback) }.onFailure {
+            Log.w("StreamdProfile", "VPN-Netzwerk-Callback konnte nicht entfernt werden: ${it.message}", it)
+        }
     }
 }
 
@@ -192,7 +195,7 @@ suspend fun streamWifiSsid(context: Context, timeoutMs: Long = 2_000): String? {
     val request = NetworkRequest.Builder()
         .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
         .build()
-    return withTimeoutOrNull(timeoutMs) {
+    return withTimeoutOrNull(timeoutMs.milliseconds) {
         suspendCancellableCoroutine { cont ->
             val lock = Any()
             var done = false
@@ -205,12 +208,14 @@ suspend fun streamWifiSsid(context: Context, timeoutMs: Long = 2_000): String? {
                     }
                 }
                 if (first) {
-                    runCatching { cm.unregisterNetworkCallback(callback) }
+                    runCatching { cm.unregisterNetworkCallback(callback) }.onFailure {
+                        Log.w("StreamdProfile", "WLAN-Netzwerk-Callback konnte nicht entfernt werden: ${it.message}", it)
+                    }
                     cont.resume(ssid)
                 }
             }
             callback = object : ConnectivityManager.NetworkCallback(
-                ConnectivityManager.NetworkCallback.FLAG_INCLUDE_LOCATION_INFO
+                FLAG_INCLUDE_LOCATION_INFO
             ) {
                 override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
                     val info = caps.transportInfo as? WifiInfo
@@ -244,6 +249,8 @@ fun streamWakeOnLan(mac: String): Boolean {
             for (target in listOf("255.255.255.255", "192.168.178.255")) {
                 runCatching {
                     socket.send(DatagramPacket(packet, packet.size, InetAddress.getByName(target), 9))
+                }.onFailure {
+                    Log.w("StreamdProfile", "Wake-on-LAN an $target fehlgeschlagen: ${it.message}", it)
                 }
             }
         }

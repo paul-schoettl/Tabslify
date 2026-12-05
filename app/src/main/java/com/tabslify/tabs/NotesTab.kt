@@ -38,7 +38,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -72,6 +71,11 @@ import androidx.compose.ui.window.Dialog
 import androidx.core.content.edit
 import com.tabslify.R
 import com.tabslify.core.ui.APP_COLOR
+import com.tabslify.core.ui.Accent
+import com.tabslify.core.ui.ErrorRed
+import com.tabslify.core.ui.SuccessGreen
+import com.tabslify.tabs.notes.NoteLinkPreviewSection
+import com.tabslify.tabs.notes.extractUrls
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -80,11 +84,6 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
-import com.tabslify.core.ui.Accent
-import com.tabslify.core.ui.ErrorRed
-import com.tabslify.core.ui.SuccessGreen
-import com.tabslify.tabs.notes.NoteLinkPreviewSection
-import com.tabslify.tabs.notes.extractUrls
 
 sealed class NoteType {
     data class Text(val content: String) : NoteType()
@@ -513,7 +512,6 @@ fun CreateNoteDialog(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EditNoteDialog(
     note: Note,
@@ -856,7 +854,7 @@ private fun parseLegacyNotes(raw: String): List<Note> {
             val parts = entry.split("##")
             if (parts.size < 5) return@runCatching null
 
-            val (id, title, timestamp, colorName, typeRaw) = parts
+            val [id, title, timestamp, colorName, typeRaw] = parts
 
             val type = when {
                 typeRaw.startsWith("TEXT;;") ->

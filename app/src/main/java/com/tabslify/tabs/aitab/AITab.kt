@@ -375,7 +375,7 @@ fun AITabContent(
         )
     }
 
-    messageToDelete?.let { (chatId, index) ->
+    messageToDelete?.let { [chatId, index] ->
         AlertDialogTabslify(
             onDismiss = { messageToDelete = null },
             onConfirm = {
@@ -1372,10 +1372,8 @@ private fun AiChatRow(
                 }
             }
             Text(
-                text = if (preview.isBlank()) {
+                text = preview.ifBlank {
                     stringResource(R.string.ai_chat_no_messages)
-                } else {
-                    preview
                 },
                 color = TextTertiary,
                 fontSize = 12.sp,

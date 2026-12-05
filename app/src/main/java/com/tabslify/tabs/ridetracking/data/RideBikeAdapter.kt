@@ -23,7 +23,7 @@ object RideBikeAdapter {
         val rides = mutableListOf<BikeRide>()
         for (offset in 0 until days) {
             val day = today.minusDays(offset.toLong())
-            val (dayStart, dayEnd) = dayBounds(day)
+            val [dayStart, dayEnd] = dayBounds(day)
             repo.finishedBetween(dayStart, dayEnd).forEach { ride ->
                 val points = runCatching { repo.pointsForRide(ride.id) }.getOrDefault(emptyList())
                 rides += toBikeRide(ride, points, calorieFactor)

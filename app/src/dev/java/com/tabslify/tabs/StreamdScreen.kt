@@ -1,9 +1,9 @@
 package com.tabslify.tabs
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.annotation.SuppressLint
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
@@ -12,7 +12,6 @@ import android.media.MediaFormat
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.wifi.WifiManager
-import com.tabslify.core.logging.Log
 import android.view.KeyEvent
 import android.view.Surface
 import android.view.SurfaceHolder
@@ -33,6 +32,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentPaste
@@ -41,8 +42,6 @@ import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.KeyboardAlt
-import androidx.compose.material.icons.automirrored.filled.VolumeOff
-import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -80,8 +79,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.zIndex
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.zIndex
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -89,6 +88,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.tabslify.R
+import com.tabslify.core.logging.Log
 import com.tabslify.core.ui.TextPrimary
 import com.tabslify.core.ui.TextSecondary
 import com.tabslify.core.ui.streamVollbild
@@ -98,6 +98,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.hypot
+import kotlin.time.Duration.Companion.milliseconds
 
 private enum class StreamStatus { CHECKING, VPN_START, CONNECTING, WAITING_FOR_FRAME, RUNNING, OFFLINE, ERROR, PAUSED }
 
@@ -119,12 +120,12 @@ private fun Context.findActivity(): Activity? {
 
 @Suppress("DEPRECATION")
 private fun streamdHeight(context: Context): Int {
-    val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+    val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
         ?: return 720
     val hasWifi = cm.allNetworks.any { network ->
         val caps = cm.getNetworkCapabilities(network) ?: return@any false
-        caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) &&
-            caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
     }
     return if (hasWifi) 1080 else 720
 }
@@ -138,11 +139,10 @@ private fun streamdCellular(context: Context): Boolean {
         caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
             caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
     }
-    if (hasWifi) return false
-    return cm.allNetworks.any { network ->
+    return !hasWifi && cm.allNetworks.any { network ->
         val caps = cm.getNetworkCapabilities(network) ?: return@any false
         caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) &&
-            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
     }
 }
 
@@ -244,24 +244,31 @@ fun StreamdScreen(profile: StreamProfile, onBack: () -> Unit) {
         val wifi = context.getSystemService(Context.WIFI_SERVICE) as? WifiManager
         val wifiLock = wifi
             ?.createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "tabslify-stream")
-            ?.also { runCatching { it.acquire() } }
+            ?.also { lock ->
+                runCatching { lock.acquire() }.onFailure {
+                    Log.w("StreamdScreen", "Wi-Fi-Lock konnte nicht aktiviert werden: ${it.message}", it)
+                }
+            }
         onDispose {
-            if (wifiLock?.isHeld == true) runCatching { wifiLock.release() }
+            if (wifiLock?.isHeld == true) {
+                runCatching { wifiLock.release() }.onFailure {
+                    Log.w("StreamdScreen", "Wi-Fi-Lock konnte nicht freigegeben werden: ${it.message}", it)
+                }
+            }
         }
     }
 
     DisposableEffect(fullscreen) {
         streamVollbild = fullscreen
-        val a = activity
-        if (a != null) {
-            val controller = WindowCompat.getInsetsController(a.window, a.window.decorView)
+        if (activity != null) {
+            val controller = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
             if (fullscreen) {
-                a.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                 controller.systemBarsBehavior =
                     WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                 controller.hide(WindowInsetsCompat.Type.systemBars())
             } else {
-                a.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
                 controller.show(WindowInsetsCompat.Type.systemBars())
             }
         }
@@ -293,12 +300,14 @@ fun StreamdScreen(profile: StreamProfile, onBack: () -> Unit) {
     }
 
     LaunchedEffect(Unit) {
-        runCatching { focusRequester.requestFocus() }
+        runCatching { focusRequester.requestFocus() }.onFailure {
+            Log.w("StreamdScreen", "Fokus konnte nicht angefordert werden: ${it.message}", it)
+        }
     }
 
     LaunchedEffect(Unit) {
         while (true) {
-            delay(1000)
+            delay(1000.milliseconds)
             statistics = client.statistics
         }
     }
@@ -378,6 +387,8 @@ fun StreamdScreen(profile: StreamProfile, onBack: () -> Unit) {
                 android.os.Handler(android.os.Looper.getMainLooper()).post {
                     runCatching {
                         clipboard?.setPrimaryClip(ClipData.newPlainText("PC", text))
+                    }.onFailure {
+                        Log.w("StreamdScreen", "Zwischenablage konnte nicht gesetzt werden: ${it.message}", it)
                     }
                 }
             },
@@ -642,7 +653,7 @@ fun StreamdScreen(profile: StreamProfile, onBack: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Text(
-                    text = "${s.width}×${s.height} · ${codec} · ${"%.1f".format(s.fps)} fps · " +
+                    text = "${s.width}×${s.height} · $codec · ${"%.1f".format(s.fps)} fps · " +
                         "${"%.1f".format(s.kbit / 1000.0)} Mbit/s · ${if (s.rttMs >= 0) "${s.rttMs} ms" else "–"}" +
                         (if (magnification > 100) " · Lupe ${magnification / 100}×" else "") +
                         (if (lowBandwidth) " · ${stringResource(R.string.stream_sparsam)}" else ""),
@@ -915,7 +926,7 @@ fun StreamdScreen(profile: StreamProfile, onBack: () -> Unit) {
         StreamdKeysDialog(
             onClose = { keysDialog = false },
             onSequence = { sequence ->
-                sequence.forEach { (code, pressed) -> client.key(code, pressed) }
+                sequence.forEach { [code, pressed] -> client.key(code, pressed) }
             }
         )
     }

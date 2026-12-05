@@ -250,7 +250,7 @@ private fun <T> FilterChips(
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            options.forEach { (value, nameRes) ->
+            options.forEach { [value, nameRes] ->
                 val isSelected = value == selected
                 val colors = accentFor(value)
                 Box(
@@ -385,7 +385,7 @@ private fun ExerciseRow(exercise: Exercise, onClick: () -> Unit) {
 
 @Composable
 private fun DiffBadge(difficulty: Difficulty) {
-    val (textRes, color) = when (difficulty) {
+    val [textRes, color] = when (difficulty) {
         Difficulty.BEGINNER -> R.string.fitness_ex_difficulty_beginner to SuccessGreen
         Difficulty.INTERMEDIATE -> R.string.fitness_ex_difficulty_intermediate to AccentDim
         Difficulty.ADVANCED -> R.string.fitness_ex_difficulty_advanced to Color(0xFFB45CFC)
@@ -407,7 +407,7 @@ private fun DiffBadge(difficulty: Difficulty) {
 
 @Composable
 private fun EqBadge(equipment: Equipment) {
-    val (textRes, color) = when (equipment) {
+    val [textRes, color] = when (equipment) {
         Equipment.NONE -> R.string.fitness_ex_gear_none to SuccessGreen
         Equipment.RESISTANCE_BAND -> R.string.fitness_ex_gear_band to Color(0xFFB45CFC)
         Equipment.DUMBBELL -> R.string.fitness_ex_gear_dumbbell to Accent

@@ -21,6 +21,7 @@ import org.json.JSONObject
 import java.io.File
 import java.security.MessageDigest
 import kotlin.math.roundToInt
+import kotlin.time.Duration.Companion.milliseconds
 
 data class ApkPart(
     val name: String,
@@ -273,7 +274,7 @@ object ApkUpdater {
                     "Teil ${part.name} Versuch $attempt fehlgeschlagen: ${error.message}",
                     error
                 )
-                delay(1000L * attempt)
+                delay((1000L * attempt).milliseconds)
                 attempt++
             }
         }

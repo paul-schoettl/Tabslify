@@ -58,8 +58,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -77,7 +78,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Color.Companion.Transparent
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
@@ -109,10 +109,12 @@ import com.tabslify.core.ui.AlertDialogTabslify
 import com.tabslify.core.ui.BackHintOverlay
 import com.tabslify.core.ui.BgCard
 import com.tabslify.core.ui.BgSurface
+import com.tabslify.core.ui.ErrorRed
 import com.tabslify.core.ui.ErrorSoft
 import com.tabslify.core.ui.ErrorSurface
 import com.tabslify.core.ui.OnAccentFill
 import com.tabslify.core.ui.OnAccentFillMuted
+import com.tabslify.core.ui.SuccessGreen
 import com.tabslify.core.ui.TextPrimary
 import com.tabslify.core.ui.TextSecondary
 import com.tabslify.core.ui.TextTertiary
@@ -124,6 +126,8 @@ import com.tabslify.quiethoursnotificationhelper.flashcardVokabelnFlow
 import com.tabslify.quiethoursnotificationhelper.getPreferredAiProvider
 import com.tabslify.quiethoursnotificationhelper.sendAiRequest
 import com.tabslify.quiethoursnotificationhelper.trySendImageToLaptop
+import com.tabslify.tabs.school.lexicon.LexiconImportScreen
+import com.tabslify.tabs.school.lexicon.LexiconScreen
 import com.tabslify.tabs.school.study.StudyDayScreen
 import com.tabslify.tabs.school.study.StudyMaterialScreen
 import com.tabslify.tabs.school.study.StudyNavigation
@@ -136,8 +140,6 @@ import com.tabslify.tabs.school.study.StudySessionScreen
 import com.tabslify.tabs.school.study.StudySessionViewModel
 import com.tabslify.tabs.school.study.StudyUploadScreen
 import com.tabslify.tabs.school.study.StudyUploadViewModel
-import com.tabslify.tabs.school.lexicon.LexiconImportScreen
-import com.tabslify.tabs.school.lexicon.LexiconScreen
 import io.github.jan.supabase.storage.storage
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -151,8 +153,6 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import kotlin.time.Duration.Companion.milliseconds
-import com.tabslify.core.ui.ErrorRed
-import com.tabslify.core.ui.SuccessGreen
 
 
 data class Vokabel(val latein: String, val deutsch: String, val id: Int)
@@ -370,7 +370,7 @@ fun VocabTab(
             }
         }
     }
-    var lexiconFocus by remember { mutableStateOf(0) }
+    var lexiconFocus by remember { mutableIntStateOf(0) }
     var bitmap by remember { mutableStateOf<Bitmap?>(null) }
 
     DisposableEffect(Unit) {
@@ -1844,7 +1844,10 @@ private fun VocabImageSourceSheet(
     onPickGallery: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberBottomSheetState(
+        initialValue = SheetValue.Hidden,
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)
+    )
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -2078,14 +2081,14 @@ fun ReviewScreen(
         )
     }
 
-    val backAction = rememberUpdatedState<() -> Unit>({
+    val backAction = rememberUpdatedState {
         when {
             editingId != null -> editingId = null
             isExtracting -> showCancelDialog = true
             fromScan && currentVokabeln.isNotEmpty() -> showDiscardDialog = true
             else -> onBack()
         }
-    })
+    }
     LaunchedEffect(registerBack) {
         registerBack?.invoke(true) { backAction.value() }
     }
@@ -2535,7 +2538,7 @@ fun LearnScreen(
         }
     }
 
-    val backAction = rememberUpdatedState<() -> Unit> { handleBack() }
+    val backAction = rememberUpdatedState { handleBack() }
     LaunchedEffect(registerBack, setToReview) {
         if (!setToReview) registerBack?.invoke(true) { backAction.value() }
     }
@@ -3667,7 +3670,7 @@ fun saveSetProgress(prefs: SharedPreferences, progress: SetProgress) {
         put("totalSessions", progress.totalSessions)
         put("lastSession", progress.lastSession)
         put("vokabelProgress", JSONObject().also { vpObj ->
-            progress.vokabelProgress.forEach { (id, vp) ->
+            progress.vokabelProgress.forEach { [id, vp] ->
                 vpObj.put(id.toString(), JSONObject().apply {
                     put("vokabelId", vp.vokabelId)
                     put("correctCount", vp.correctCount)
@@ -3721,7 +3724,7 @@ fun updateSetProgress(
 fun uebernehmeErgebnisse(prefs: SharedPreferences, ergebnisse: List<LernErgebnis>) {
     if (ergebnisse.isEmpty()) return
     val letzterStand = ergebnisse.associateBy { it.setId to it.vokabel.id }
-    letzterStand.values.groupBy { it.setId }.forEach { (setId, eintraege) ->
+    letzterStand.values.groupBy { it.setId }.forEach { [setId, eintraege] ->
         if (setId == 0L) return@forEach
         val richtige = eintraege.filter { it.richtig }.map { it.vokabel }
         val falsche = eintraege.filter { !it.richtig }.map { it.vokabel }

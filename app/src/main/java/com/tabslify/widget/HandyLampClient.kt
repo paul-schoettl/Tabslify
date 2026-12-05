@@ -5,8 +5,9 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.SystemClock
-import com.tabslify.core.logging.Log
+import androidx.core.content.edit
 import com.tabslify.core.functions.PcCommands
+import com.tabslify.core.logging.Log
 import com.tabslify.core.objects.Config
 import com.tabslify.quiethoursnotificationhelper.laptopIp
 import com.tabslify.quiethoursnotificationhelper.laptopName
@@ -27,7 +28,6 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
-import androidx.core.content.edit
 
 object HandyLampClient {
 
@@ -403,7 +403,7 @@ object HandyLampClient {
         return cachedShutterSnap(context)
     }
 
-    suspend fun moveShuttersBestEffort(context: Context, move: ShutterMove, source: String): MoveResult {
+    fun moveShuttersBestEffort(context: Context, move: ShutterMove, source: String): MoveResult {
         val prefs = context.getSharedPreferences(SHUTTER_STATE_PREFS, Context.MODE_PRIVATE)
         val now = System.currentTimeMillis()
         if (now - prefs.getLong(KEY_SHUTTER_CMD_AT, 0L) < SHUTTER_MOVE_COOLDOWN_MS) {
@@ -665,7 +665,7 @@ object HandyLampClient {
             if (prefs.getString(KEY_PC_HOST, "") != host) {
                 prefs.edit {putString(KEY_PC_HOST, host)}
             }
-        }
+        }.onFailure { Log.w(TAG, "PC-Host konnte nicht gespeichert werden: ${it.message}") }
     }
 
     private fun scanSubnet(prefix: String, network: Network? = null): String? {
@@ -897,11 +897,11 @@ object HandyLampClient {
                 "steckdose2" -> h = device.optBoolean("state")
             }
         }
-        when {
-            p == true && h == true -> HoseState.ON
-            p == false && h == false -> HoseState.OFF
-            p == true && h == false -> HoseState.P_ONLY
-            p == false && h == true -> HoseState.HOSE_ONLY
+        when (p) {
+            true if h == true -> HoseState.ON
+            false if h == false -> HoseState.OFF
+            true if h == false -> HoseState.P_ONLY
+            false if h == true -> HoseState.HOSE_ONLY
             else -> HoseState.UNKNOWN
         }
     }.getOrDefault(HoseState.UNKNOWN)
@@ -945,7 +945,7 @@ object HandyLampClient {
                 }
             }
         }
-        return candidates.firstOrNull { (name, _) ->
+        return candidates.firstOrNull { [name, _] ->
             name.startsWith("wlan") || name.startsWith("eth")
         }?.second ?: candidates.firstOrNull()?.second
     }
