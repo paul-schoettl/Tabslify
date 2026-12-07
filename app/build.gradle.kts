@@ -110,6 +110,12 @@ android {
     }
 }
 
+kotlin {
+    compilerOptions {
+        freeCompilerArgs.add("-Xname-based-destructuring=only-syntax")
+    }
+}
+
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.exifinterface)
@@ -171,6 +177,7 @@ dependencies {
     implementation(libs.haze)
     implementation(libs.haze.blur)
     testImplementation(libs.junit)
+    testImplementation("org.json:json:20240303")
 }
 
 tasks.configureEach {
