@@ -360,10 +360,9 @@ object TikTokProto {
         raw.sortedBy { it.timestamp }.forEach { item ->
             val previous = streaks[item.convId] ?: TikTokStreak()
             if (item.streakCmd != STREAK_CMD_NONE) {
-                streaks[item.convId] = latestStreak(
-                    previous,
-                    streakFromCommand(previous, item.streakCmd, item.timestamp)
-                )
+                val fromCommand = streakFromCommand(previous, item.streakCmd, item.streakValue, item.timestamp)
+                streaks[item.convId] = if (item.streakCmd == STREAK_CMD_END) fromCommand
+                else latestStreak(previous, fromCommand)
             }
             val afterCommand = streaks[item.convId] ?: TikTokStreak()
             if (afterCommand.value == null) {
@@ -679,10 +678,9 @@ object TikTokProto {
         raw.sortedBy { it.timestamp }.forEach { item ->
             val previous = streaks[item.convId] ?: TikTokStreak()
             if (item.streakCmd != STREAK_CMD_NONE) {
-                streaks[item.convId] = latestStreak(
-                    previous,
-                    streakFromCommand(previous, item.streakCmd, item.timestamp)
-                )
+                val fromCommand = streakFromCommand(previous, item.streakCmd, item.streakValue, item.timestamp)
+                streaks[item.convId] = if (item.streakCmd == STREAK_CMD_END) fromCommand
+                else latestStreak(previous, fromCommand)
             }
             val afterCommand = streaks[item.convId] ?: TikTokStreak()
             if (afterCommand.value == null) {
@@ -1037,10 +1035,10 @@ object TikTokProto {
         }
     }
 
-    private fun streakFromCommand(current: TikTokStreak, cmd: Int, changedAt: Long): TikTokStreak =
+    private fun streakFromCommand(current: TikTokStreak, cmd: Int, value: Int, changedAt: Long): TikTokStreak =
         when (cmd) {
-            STREAK_CMD_START -> TikTokStreak(active = true, changedAt = changedAt)
-            STREAK_CMD_UPDATE -> current.copy(active = true, restorable = false, changedAt = changedAt)
+            STREAK_CMD_START -> TikTokStreak(active = true, value = value.takeIf { it > 0 }, changedAt = changedAt)
+            STREAK_CMD_UPDATE -> current.copy(active = true, restorable = false, value = value.takeIf { it > 0 } ?: current.value, changedAt = changedAt)
             STREAK_CMD_END -> TikTokStreak(changedAt = changedAt)
             else -> current
         }
