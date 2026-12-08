@@ -39,6 +39,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -68,6 +69,7 @@ import coil.compose.AsyncImage
 import com.tabslify.core.logging.Log
 import com.tabslify.core.objects.toast
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 private const val TAG_FEED = "TikTokFeed"
 private const val PREFETCH_REST = 3
@@ -77,7 +79,7 @@ fun TikTokFeedScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var videos by remember { mutableStateOf<List<TikTokFeedVideo>>(emptyList()) }
-    var cursor by remember { mutableStateOf(0L) }
+    var cursor by remember { mutableLongStateOf(0L) }
     var hasMore by remember { mutableStateOf(true) }
     var isLoading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -470,18 +472,17 @@ private fun FeedVideoPlayer(
     }
     LaunchedEffect(renewed) {
         if (!renewed) return@LaunchedEffect
-        val fresh = runCatching { TikTokFeedApi.detail(context, videoId) }
+        val fresh = runCatching { TikTokFeedApi.videoById(context, videoId) }
             .getOrNull()
-            ?.firstOrNull()
             ?.urls
             .orEmpty()
         val newItems = (fresh + varianten).distinct()
         if (newItems.size > varianten.size) {
-            Log.i(TAG_FEED, "Video $videoId: ${fresh.size} freshItems Varianten nachgeladen")
+            Log.i(TAG_FEED, "Video $videoId: ${fresh.size} frische Varianten nachgeladen")
             varianten = newItems
             index = 0
         } else {
-            Log.w(TAG_FEED, "Video $videoId: detail lieferte keine newOnes Varianten")
+            Log.w(TAG_FEED, "Video $videoId: detail lieferte keine neuen Varianten")
             failed = true
         }
     }
@@ -642,8 +643,8 @@ private fun TikTokCommentsSheet(
 }
 
 private fun countLabel(value: Long): String = when {
-    value >= 1_000_000L -> String.format("%.1fM", value / 1_000_000.0)
-    value >= 1_000L -> String.format("%.1fK", value / 1_000.0)
+    value >= 1_000_000L -> String.format(Locale.getDefault(), "%.1fM", value / 1_000_000.0)
+    value >= 1_000L -> String.format(Locale.getDefault(), "%.1fK", value / 1_000.0)
     value > 0L -> value.toString()
     else -> "0"
 }

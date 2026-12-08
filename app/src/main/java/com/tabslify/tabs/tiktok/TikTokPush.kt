@@ -1,5 +1,8 @@
 package com.tabslify.tabs.tiktok
 
+import android.app.NotificationManager
+import android.content.Context
+
 const val TIKTOK_PUSH_TOPIC = "tiktok"
 const val TIKTOK_PUSH_CHANNEL = "tiktok_dm"
 const val TIKTOK_PUSH_CHANNEL_ID = "tiktok_channel"
@@ -11,3 +14,8 @@ const val TIKTOK_PUSH_FUNCTION = "tiktok-push"
 const val TIKTOK_PUSH_MAX_ROWS = 40
 
 fun tiktokPushNotificationId(convId: String): Int = convId.hashCode()
+
+fun cancelTikTokPushNotification(context: Context, convId: String) {
+    context.getSystemService(NotificationManager::class.java)
+        ?.cancel(TIKTOK_PUSH_TAG, tiktokPushNotificationId(convId))
+}

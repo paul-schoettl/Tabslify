@@ -1,6 +1,5 @@
 package com.tabslify.tabs.tiktok
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,11 +15,12 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -33,7 +33,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.tabslify.core.objects.toast
@@ -67,8 +66,11 @@ fun MessageActionSheet(
     val isOwn = message.isOwn
     val age = System.currentTimeMillis() - message.timestamp
     val recallable = isOwn && message.timestamp > 0L && age <= RECALL_WINDOW_MS
-    val isVideo = message.mediaKind == "video" && message.mediaStream.isNotEmpty()
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val isVideo = message.mediaKind == "video"
+    val sheetState = rememberBottomSheetState(
+        initialValue = SheetValue.Hidden,
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)
+    )
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
             modifier = Modifier
@@ -188,7 +190,10 @@ fun DiagnosticsSheet(
         sizeBytes = TikTokDump.sizeBytes(context)
         sessionAgeMinutes = TikTokCookieRepository.sessionAgeMinutes(context)
     }
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberBottomSheetState(
+        initialValue = SheetValue.Hidden,
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)
+    )
     ModalBottomSheet(onDismissRequest = onClose, sheetState = sheetState) {
         Column(
             modifier = Modifier

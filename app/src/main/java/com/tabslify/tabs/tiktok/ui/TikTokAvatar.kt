@@ -106,20 +106,24 @@ private fun placeholderColor(uid: String, seed: Int): Color {
 }
 
 @Composable
-fun TikTokStreakChip(value: Int?, active: Boolean, restorable: Boolean) {
-    if (!active && !restorable && value == null) return
+fun TikTokStreakChip(value: Int?, active: Boolean, grey: Boolean, restorable: Boolean) {
+    if (value == null && !active && !grey && !restorable) return
     val label = when {
         value != null && value > 0 -> "$value"
-        restorable -> "!"
-        else -> "🔥"
+        restorable -> "wiederherstellbar"
+        grey -> "verpasst"
+        else -> "aktiv"
     }
+    val accent = if (active) TikTokTokens.StreakFlame else TikTokTokens.StreakGrey
+    val alpha = if (active) 0.18f else 0.10f
+    val border = if (active) 0.45f else 0.25f
     Box(
         modifier = Modifier
             .clip(TikTokTokens.DatePillShape)
-            .background(TikTokTokens.StreakFlame.copy(alpha = if (active) 0.18f else 0.10f))
+            .background(accent.copy(alpha = alpha))
             .border(
                 width = 1.dp,
-                color = TikTokTokens.StreakFlame.copy(alpha = if (active) 0.45f else 0.25f),
+                color = accent.copy(alpha = border),
                 shape = TikTokTokens.DatePillShape
             )
             .padding(horizontal = 7.dp, vertical = 2.dp)
@@ -127,7 +131,7 @@ fun TikTokStreakChip(value: Int?, active: Boolean, restorable: Boolean) {
         Text(
             text = "🔥 $label",
             style = MaterialTheme.typography.labelSmall,
-            color = TikTokTokens.StreakFlame
+            color = accent
         )
     }
 }

@@ -19,7 +19,6 @@ object TikTokDump {
     private const val CSV_NAME = "dump.csv"
     private const val CSV_KOPF = "seq;source;role;bytes;status;zeit"
     private const val ENDUNG = ".bin"
-    private const val MAX_UNTERFELD = 256 * 1024
     private const val PAKET_PREFIX = "tiktok-dump-"
     private const val MAX_PAKETE = 3
 
@@ -79,7 +78,7 @@ object TikTokDump {
         synchronized(lock) {
             val alle = files(app)
             val weg = alle.count { it.name.endsWith(ENDUNG) }
-            for (file in alle) runCatching { file.delete() }
+            for (file in alle) deleteBestEffort(file, "Rohdaten")
             Log.i(TAG, "Rohdaten gelöscht: $weg Aufzeichnungen")
             return weg
         }
@@ -118,8 +117,11 @@ object TikTokDump {
         for (file in alle) {
             if (zuViel <= 0 && sum <= MAX_BYTES) break
             val length = file.length()
-            runCatching { file.delete() }
-            runCatching { File(file.parentFile, file.nameWithoutExtension + ".txt").delete() }
+            deleteBestEffort(file, "Rohdaten")
+            deleteBestEffort(
+                File(file.parentFile, file.nameWithoutExtension + ".txt"),
+                "Rohdatenbeschreibung"
+            )
             sum -= length
             zuViel--
         }
@@ -133,7 +135,7 @@ object TikTokDump {
             ?.sortedBy { it.lastModified() }
             ?: return
         for (file in pakete.dropLast(MAX_PAKETE)) {
-            runCatching { file.delete() }
+            deleteBestEffort(file, "Altes Rohdatenpaket")
             Log.i(TAG, "Altes Paket entfernt: ${file.name}")
         }
     }
@@ -146,19 +148,29 @@ object TikTokDump {
             if (!alt.isDirectory) return@runCatching
             val content = alt.listFiles().orEmpty()
             for (file in content) entferne(file)
-            runCatching { alt.delete() }
+            deleteBestEffort(alt, "Alter Rohdatenordner")
             Log.i(TAG, "Alter Rohdaten-Ordner im internen Speicher entfernt: ${content.size} Einträge")
         }.onFailure {
-            Log.w(TAG, "Alter Ordner nicht zu removeItem: ${it.message}")
+            Log.w(TAG, "Alter Ordner nicht zu entfernen: ${it.message}")
         }
     }
 
     private fun entferne(file: File) {
         if (file.isDirectory) {
             for (kind in file.listFiles().orEmpty()) entferne(kind)
-            runCatching { file.delete() }
+            deleteBestEffort(file, "Alter Rohdatenpfad")
         } else {
-            runCatching { file.delete() }
+            deleteBestEffort(file, "Alter Rohdatenpfad")
+        }
+    }
+
+    private fun deleteBestEffort(file: File, operation: String) {
+        try {
+            if (!file.delete() && file.exists()) {
+                Log.w(TAG, "$operation nicht löschbar: ${file.name}")
+            }
+        } catch (error: Exception) {
+            Log.w(TAG, "$operation fehlgeschlagen ${file.name}: ${error.message}")
         }
     }
 

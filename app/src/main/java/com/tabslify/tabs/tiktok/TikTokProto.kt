@@ -1,3 +1,5 @@
+@file:Suppress("DestructingShortFormNameMismatch")
+
 package com.tabslify.tabs.tiktok
 
 import org.json.JSONObject
@@ -13,6 +15,7 @@ data class TikTokMessage(
     val senderId: String,
     val text: String,
     val timestamp: Long,
+    val timestampUs: Long = 0L,
     val isOwn: Boolean,
     val mediaUrl: String = "",
     val mediaKind: String = "",
@@ -73,10 +76,14 @@ data class TikTokConvMeta(
 
 data class TikTokStreak(
     val active: Boolean = false,
+    val grey: Boolean = false,
     val restorable: Boolean = false,
     val value: Int? = null,
     val changedAt: Long = 0L
-)
+) {
+    val visible: Boolean
+        get() = value != null || active || grey || restorable
+}
 
 data class TikTokFeed(
     val conversations: List<TikTokConversation>,
@@ -84,7 +91,8 @@ data class TikTokFeed(
     val selfId: String = "",
     val hasMore: Set<String> = emptySet(),
     val convMeta: Map<String, TikTokConvMeta> = emptyMap(),
-    val streaks: Map<String, TikTokStreak> = emptyMap()
+    val streaks: Map<String, TikTokStreak> = emptyMap(),
+    val peerReadIndex: Map<String, Long> = emptyMap()
 )
 
 data class TikTokSendResult(
@@ -96,6 +104,7 @@ data class TikTokSendResult(
     val newTicket: String
 )
 
+@Suppress("DestructuringDeclaration", "DestructuringDeclaration")
 object TikTokProto {
 
     private const val CMD_INIT = 203
@@ -110,9 +119,19 @@ object TikTokProto {
     private const val CMD_DELETE = 701
     const val CMD_REACTION = 705
     private const val CMD_RECALL = 702
-    private const val CMD_MARK_READ = 2002
-    private const val SUB_CMD_MARK_READ = 10000
+    private const val CMD_MARK_READ = 604
+    private const val SUB_CMD_MARK_READ = 1
     private const val BODY_FIELD_MARK_READ = 604
+    private const val MARK_READ_CLIENT_VERSION = "1.6.0"
+    private const val CMD_PARTICIPANTS_READ_INDEX = 2000
+    private const val SUB_CMD_PARTICIPANTS_READ_INDEX = 10000
+    private const val BODY_FIELD_PARTICIPANTS_READ_INDEX = 2000
+    private const val CMD_BATCH_ACK = 707
+    private const val SUB_CMD_BATCH_ACK = 10000
+    private const val BODY_FIELD_BATCH_ACK = 707
+    private const val ACK_MSG_TYPE_TEXT = 7L
+    private const val ACK_CONV_TYPE_ONE_TO_ONE = 1L
+    private const val ACK_INBOX_TYPE = 0L
     private const val SEND_MESSAGE_TYPE_TEXT = 7
     private const val STREAK_CMD_NONE = 0
     private const val STREAK_CMD_START = 1
@@ -152,10 +171,12 @@ object TikTokProto {
     private val HEX_ZEICHEN = "0123456789abcdef".toCharArray()
 
     fun latestStreak(current: TikTokStreak, incoming: TikTokStreak): TikTokStreak {
-        val newerFirst = incoming.changedAt >= current.changedAt
-        val newer = if (newerFirst) incoming else current
-        val older = if (newerFirst) current else incoming
-        return newer.copy(value = newer.value ?: older.value)
+        val incomingIsNewer = incoming.changedAt >= current.changedAt
+        val newer = if (incomingIsNewer) incoming else current
+        val older = if (incomingIsNewer) current else incoming
+        val value = newer.value ?: older.value
+        val grey = if (newer.value != null) newer.grey else older.grey
+        return newer.copy(value = value, grey = grey)
     }
 
     fun buildRequest(
@@ -164,12 +185,13 @@ object TikTokProto {
         cmd: Int,
         subCmd: Long,
         body: ByteArray,
-        wrapperField: Int
+        wrapperField: Int,
+        clientVersion: String = "1.8.2"
     ): ByteArray {
         val out = ByteArrayOutputStream()
         writeVarintField(out, 1, cmd.toLong())
         writeVarintField(out, 2, subCmd)
-        writeString(out, 3, "1.8.2")
+        writeString(out, 3, clientVersion)
         writeBytes(out, 4, ByteArray(0))
         writeVarintField(out, 5, 3)
         writeVarintField(out, 6, 0)
@@ -209,15 +231,97 @@ object TikTokProto {
         params: Map<String, String>,
         deviceId: String,
         meta: TikTokConvMeta,
-        readMessageIndex: Long
+        readMessageTimestampUs: Long,
+        conversationUnreadCount: Long,
+        totalUnreadCount: Long
     ): ByteArray {
         val body = ByteArrayOutputStream().apply {
             writeString(this, 1, meta.convId)
             writeVarintField(this, 2, meta.convShortId)
             writeVarintField(this, 3, meta.convType.toLong())
-            writeVarintField(this, 4, readMessageIndex)
+            writeVarintField(this, 4, readMessageTimestampUs)
+            writeVarintField(this, 5, conversationUnreadCount)
+            writeVarintField(this, 6, totalUnreadCount)
         }.toByteArray()
-        return buildRequest(params, deviceId, CMD_MARK_READ, SUB_CMD_MARK_READ.toLong(), body, BODY_FIELD_MARK_READ)
+        return buildRequest(
+            params,
+            deviceId,
+            CMD_MARK_READ,
+            SUB_CMD_MARK_READ.toLong(),
+            body,
+            BODY_FIELD_MARK_READ,
+            clientVersion = MARK_READ_CLIENT_VERSION
+        )
+    }
+
+    fun buildBatchAckRequest(
+        params: Map<String, String>,
+        deviceId: String,
+        messageIds: List<String>
+    ): ByteArray {
+        val body = ByteArrayOutputStream().apply {
+            for (id in messageIds) {
+                if (id.isEmpty()) continue
+                val ack = ByteArrayOutputStream().apply {
+                    writeString(this, 1, id)
+                    writeVarintField(this, 3, ACK_MSG_TYPE_TEXT)
+                    writeVarintField(this, 5, ACK_INBOX_TYPE)
+                    writeVarintField(this, 6, ACK_CONV_TYPE_ONE_TO_ONE)
+                }.toByteArray()
+                writeBytes(this, 1, ack)
+            }
+        }.toByteArray()
+        return buildRequest(
+            params,
+            deviceId,
+            CMD_BATCH_ACK,
+            SUB_CMD_BATCH_ACK.toLong(),
+            body,
+            BODY_FIELD_BATCH_ACK
+        )
+    }
+
+    fun buildParticipantsReadIndexRequest(
+        params: Map<String, String>,
+        deviceId: String,
+        convShortId: Long,
+        convType: Int,
+        convId: String
+    ): ByteArray {
+        val body = ByteArrayOutputStream().apply {
+            writeVarintField(this, 1, convShortId)
+            writeVarintField(this, 2, convType.toLong())
+            writeString(this, 3, convId)
+        }.toByteArray()
+        return buildRequest(
+            params,
+            deviceId,
+            CMD_PARTICIPANTS_READ_INDEX,
+            SUB_CMD_PARTICIPANTS_READ_INDEX.toLong(),
+            body,
+            BODY_FIELD_PARTICIPANTS_READ_INDEX
+        )
+    }
+
+    fun parseParticipantsReadIndex(bytes: ByteArray): Map<String, Long> {
+        val result = mutableMapOf<String, Long>()
+        val outer = runCatching { readFields(bytes) }.getOrElse { return result }
+        for ((number, value) in outer) {
+            if (number != 6 || value !is ByteArray) continue
+            for ((number1, value1) in readFields(value)) {
+                val group = value1 as? ByteArray ?: continue
+                for ((number2, value2) in readFields(group)) {
+                    val chunk = value2 as? ByteArray ?: continue
+                    val entries = readFields(chunk)
+                    val uid = entries.firstOrNull { it.number == 1 && it.value is Long }?.value as? Long
+                        ?: continue
+                    val readIndex = entries.firstOrNull { it.number == 3 && it.value is Long }?.value as? Long
+                        ?: continue
+                    result[uid.toString()] = readIndex
+                }
+            }
+        }
+        return result
     }
 
     fun status(bytes: ByteArray): String {
@@ -258,7 +362,7 @@ object TikTokProto {
             if (item.streakCmd != STREAK_CMD_NONE) {
                 streaks[item.convId] = latestStreak(
                     previous,
-                    streakFromCommand(previous, item.streakCmd, item.streakValue, item.timestamp)
+                    streakFromCommand(previous, item.streakCmd, item.timestamp)
                 )
             }
             val afterCommand = streaks[item.convId] ?: TikTokStreak()
@@ -282,7 +386,7 @@ object TikTokProto {
             .map { toMessage(it, self) }
             .sortedBy { it.timestamp }
         val conversations = messages.groupBy { it.convId }
-            .map { (convId, list) ->
+            .map { [convId, list] ->
                 val last = list.last()
                 TikTokConversation(
                     convId = convId,
@@ -418,12 +522,18 @@ object TikTokProto {
         val type = longField(fields, 3)?.toInt() ?: 1
         val ticket = stringField(fields, 4).orEmpty()
         val maxIndex = longField(fields, 11) ?: 0L
-        val readIndex = bytesField(fields, 51)?.let { settingInfo ->
-            val info = readFields(settingInfo)
-            longField(info, 17) ?: longField(info, 16) ?: 0L
-        } ?: 0L
+        val settingInfo = bytesField(fields, 51)?.let { readFields(it) }
+        val readIndex = settingInfo?.let { longField(it, 17) ?: longField(it, 16) } ?: 0L
         val unread = (maxIndex - readIndex).coerceAtLeast(0L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-        return TikTokConvMeta(convId, type, shortId, ticket, unread, maxIndex, readIndex)
+        return TikTokConvMeta(
+            convId,
+            type,
+            shortId,
+            ticket,
+            unread,
+            maxIndex,
+            readIndex
+        )
     }
 
     fun statusCode(bytes: ByteArray): Int =
@@ -571,7 +681,7 @@ object TikTokProto {
             if (item.streakCmd != STREAK_CMD_NONE) {
                 streaks[item.convId] = latestStreak(
                     previous,
-                    streakFromCommand(previous, item.streakCmd, item.streakValue, item.timestamp)
+                    streakFromCommand(previous, item.streakCmd, item.timestamp)
                 )
             }
             val afterCommand = streaks[item.convId] ?: TikTokStreak()
@@ -596,10 +706,10 @@ object TikTokProto {
 
     private fun toMessage(raw: RawMessage, self: String): TikTokMessage {
         val mine = raw.reactionUsers.entries
-            .firstOrNull { (_, users) -> self.isNotEmpty() && users.any { it == self } }
+            .firstOrNull { [_, users] -> self.isNotEmpty() && users.any { it == self } }
             ?.key.orEmpty()
         val peer = raw.reactionUsers.entries
-            .firstOrNull { (_, users) -> users.any { it.isNotEmpty() && it != self } }
+            .firstOrNull { [_, users] -> users.any { it.isNotEmpty() && it != self } }
             ?.key.orEmpty()
         return TikTokMessage(
             id = raw.id,
@@ -608,6 +718,7 @@ object TikTokProto {
             senderId = raw.senderId,
             text = raw.text,
             timestamp = raw.timestamp,
+            timestampUs = raw.timestampUs,
             isOwn = raw.senderId == self,
             mediaUrl = raw.mediaUrl,
             mediaKind = raw.mediaKind,
@@ -633,6 +744,7 @@ object TikTokProto {
         val senderId: String,
         val text: String,
         val timestamp: Long,
+        val timestampUs: Long,
         val mediaUrl: String,
         val mediaKind: String,
         val mediaKey: String,
@@ -726,6 +838,8 @@ object TikTokProto {
         val convHash = longField(fields, 5) ?: 0L
         val senderId = longField(fields, 7)?.toString().orEmpty()
         val timestamp = longField(fields, 10) ?: 0L
+        val timestampUs = longField(fields, 4)?.takeIf { it > 0L }
+            ?: (timestamp * 1000L)
         val reactionsWithUser = reactionsByF15(fields)
         return RawMessage(
             id = id,
@@ -734,6 +848,7 @@ object TikTokProto {
             senderId = senderId,
             text = classified.text,
             timestamp = timestamp,
+            timestampUs = timestampUs,
             mediaUrl = classified.mediaUrl,
             mediaKind = classified.mediaKind,
             mediaKey = classified.mediaKey,
@@ -806,18 +921,14 @@ object TikTokProto {
     private fun applyStreakBadges(raw: List<RawMessage>): MutableMap<String, TikTokStreak> {
         val streaks = mutableMapOf<String, TikTokStreak>()
         val afterTime = raw.sortedByDescending { it.timestamp }
-        for (item in afterTime) {
-            val badge = item.badge ?: continue
-            if (streaks.containsKey(item.convId)) continue
-            val zahl = badge.days.takeIf { it > 0 }
-                ?: afterTime.firstOrNull {
-                    it.convId == item.convId && (it.badge?.days ?: 0) > 0
-                }?.badge?.days
-            streaks[item.convId] = TikTokStreak(
+        for (message in afterTime) {
+            val badge = message.badge ?: continue
+            if (streaks.containsKey(message.convId)) continue
+            streaks[message.convId] = TikTokStreak(
                 active = badge.active,
                 restorable = badge.restorable,
-                value = zahl,
-                changedAt = item.timestamp
+                value = null,
+                changedAt = message.timestamp
             )
         }
         return streaks
@@ -913,21 +1024,23 @@ object TikTokProto {
     private fun streakFromScene(scene: String, changedAt: Long): TikTokStreak? {
         if (!scene.contains("streak")) return null
         return when {
-            scene.contains("streak_new") || scene.contains("milestone") ||
-                scene.contains("interaction_unlock") ->
+            scene.startsWith("streak_new") ->
                 TikTokStreak(active = true, changedAt = changedAt)
 
-            scene.contains("end_with_restore") || scene.contains("end_no_restore") ->
+            scene.contains("end_with_restore") ->
+                TikTokStreak(restorable = true, changedAt = changedAt)
+
+            scene.contains("end_no_restore") || scene.contains("streak_end") ->
                 TikTokStreak(changedAt = changedAt)
 
             else -> null
         }
     }
 
-    private fun streakFromCommand(current: TikTokStreak, cmd: Int, value: Int, changedAt: Long): TikTokStreak =
+    private fun streakFromCommand(current: TikTokStreak, cmd: Int, changedAt: Long): TikTokStreak =
         when (cmd) {
-            STREAK_CMD_START -> TikTokStreak(active = true, value = value.takeIf { it > 0 }, changedAt = changedAt)
-            STREAK_CMD_UPDATE -> current.copy(active = true, restorable = false, value = value.takeIf { it > 0 } ?: current.value, changedAt = changedAt)
+            STREAK_CMD_START -> TikTokStreak(active = true, changedAt = changedAt)
+            STREAK_CMD_UPDATE -> current.copy(active = true, restorable = false, changedAt = changedAt)
             STREAK_CMD_END -> TikTokStreak(changedAt = changedAt)
             else -> current
         }
@@ -1218,25 +1331,11 @@ object TikTokProto {
         return key to value
     }
 
-    private fun reactionsFromF15(fields: List<Field>): List<String> {
-        val out = LinkedHashSet<String>()
-        for (field in fields) {
-            if (field.number != 15 || field.value !is ByteArray) continue
-            val entry = readFields(field.value)
-            val key = stringField(entry, 1) ?: continue
-            if (!key.startsWith("e:") || key.length <= 2) continue
-            val emoji = key.substring(2)
-            if (emoji.all { it.code in 32..126 }) continue
-            out.add(emoji)
-        }
-        return out.toList()
-    }
-
     private fun reactionsByF15(fields: List<Field>): Map<String, List<String>> {
         val out = LinkedHashMap<String, MutableList<String>>()
-        for (field in fields) {
-            if (field.number != 15 || field.value !is ByteArray) continue
-            val entry = readFields(field.value)
+        for ((number1, value) in fields) {
+            if (number1 != 15 || value !is ByteArray) continue
+            val entry = readFields(value)
             val key = stringField(entry, 1) ?: continue
             if (!key.startsWith("e:") || key.length <= 2) continue
             val emoji = key.substring(2)
@@ -1256,7 +1355,7 @@ object TikTokProto {
             out.getOrPut(emoji) { mutableListOf() }.addAll(users)
         }
         val result = LinkedHashMap<String, List<String>>()
-        for ((emoji, list) in out) {
+        for ([emoji, list] in out) {
             result[emoji] = list.distinct()
         }
         return result
@@ -1288,12 +1387,12 @@ object TikTokProto {
         var play = ""
         var cover = ""
         var duration = 0L
-        for (field in readFields(bytes)) {
-            if (field.number != 20 || field.value !is ByteArray) continue
-            val entry = readFields(field.value)
+        for ((number, value) in readFields(bytes)) {
+            if (number != 20 || value !is ByteArray) continue
+            val entry = readFields(value)
             val rolle = stringField(entry, 1) ?: continue
             val url = stringField(entry, 2)?.takeIf { it.startsWith("http") }.orEmpty()
-                .ifEmpty { alleUrls(field.value).firstOrNull().orEmpty() }
+                .ifEmpty { alleUrls(value).firstOrNull().orEmpty() }
             when (rolle) {
                 "play" -> {
                     if (play.isEmpty()) play = url
@@ -1375,12 +1474,18 @@ object TikTokProto {
         val itemId = obj.optString("itemId")
         if (itemId.isNotEmpty()) {
             val cover = firstUrl(obj.optJSONObject("cover_url"))
+                .ifEmpty { firstUrl(obj.optJSONObject("reference_video_cover_url")) }
             val title = obj.optString("content_title").ifEmpty { obj.optString("content_name") }
-            val kind = if (obj.optInt("aweType", 0) == 810) "🖼️ TikTok-Foto" else "🎬 TikTok-Video"
+            val isPhoto = obj.optInt("aweType", 0) == 810
+            val kind = if (isPhoto) "🖼️ TikTok-Foto" else "🎬 TikTok-Video"
             val label = if (title.isNotEmpty()) "$kind — $title" else kind
-            return Classified(label, cover, KIND_PHOTO)
+            return if (isPhoto) {
+                Classified(label, cover, KIND_PHOTO)
+            } else {
+                Classified(label, cover, KIND_VIDEO, mediaVid = itemId)
+            }
         }
-        if (obj.has("reference_video")) {
+        if (obj.has("reference_video") || obj.has("reference_video_id")) {
             val commentImages = obj.optJSONArray("comment_image_list")
             val firstCommentImage = commentImages?.optJSONObject(0)
             if (firstCommentImage != null) {
@@ -1393,7 +1498,14 @@ object TikTokProto {
             val cover = firstUrl(obj.optJSONObject("reference_video_cover_url"))
             val caption = obj.optString("text")
             val label = if (caption.isNotEmpty()) "🎬 Video — ${cleanText(caption)}" else "🎬 Video"
-            return Classified(label, cover, KIND_PHOTO)
+            val videoId = firstNonEmpty(
+                obj,
+                "reference_video_id",
+                "reference_video_aweme_id",
+                "itemId",
+                "item_id"
+            )
+            return Classified(label, cover, KIND_VIDEO, mediaVid = videoId)
         }
         if (card != null) return card
         val rawText = obj.optString("text")
@@ -1427,26 +1539,15 @@ object TikTokProto {
             val outer = bytesField(readFields(hint), 1) ?: return@let ""
             val outerFields = readFields(outer)
             val text = stringField(outerFields, 1).orEmpty()
-            if (text.isNotEmpty()) text
-            else bytesField(outerFields, 1)
-                ?.let { runCatching { String(it, Charsets.UTF_8).trim() }.getOrNull() }
-                .orEmpty()
+            text.ifEmpty {
+                bytesField(outerFields, 1)
+                    ?.let { runCatching { String(it, Charsets.UTF_8).trim() }.getOrNull() }
+                    .orEmpty()
+            }
         }.orEmpty()
         if (ausPb.length > 3 && ausPb.none { it.code < 32 }) return "👉 $ausPb"
         val ausKarte = card?.text.orEmpty()
         return if (ausKarte.isNotEmpty() && !ausKarte.startsWith("😀")) ausKarte else "👉 Angestupst"
-    }
-
-    private fun deepText(bytes: ByteArray, depth: Int = 6): String? {
-        if (depth <= 0) return null
-        for ((_, value1) in readFields(bytes)) {
-            val value = value1 as? ByteArray ?: continue
-            val raw = runCatching { String(value, Charsets.UTF_8) }.getOrNull()
-            val text = raw?.trim().orEmpty()
-            if (text.length > 3 && text.none { it.code < 32 }) return text
-            deepText(value, depth - 1)?.let { return it }
-        }
-        return null
     }
 
     private fun systemSceneLabel(scene: String, obj: JSONObject): String = when (scene) {
@@ -1475,6 +1576,14 @@ object TikTokProto {
     private fun firstUrl(container: JSONObject?): String {
         val list = container?.optJSONArray("url_list") ?: return ""
         return if (list.length() > 0) list.optString(0) else ""
+    }
+
+    private fun firstNonEmpty(obj: JSONObject, vararg keys: String): String {
+        for (key in keys) {
+            val value = obj.optString(key).trim()
+            if (value.isNotEmpty() && value != "null") return value
+        }
+        return ""
     }
 
     private fun cleanText(raw: String): String {

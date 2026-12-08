@@ -2,6 +2,7 @@ package com.tabslify.tabs.tiktok
 
 import android.content.Context
 import com.tabslify.core.logging.Log
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -55,7 +56,7 @@ object TikTokImageStore {
             val raw = fetch(app, url)
             if (raw == null) {
                 if (convId.isNotEmpty()) {
-                    Log.i(TAG, "Bild $messageId nicht ladbar, hole freshItems URL")
+                    Log.i(TAG, "Bild $messageId nicht ladbar, hole frische URL")
                     TikTokDmClient.renewMediaUrl(app, convId)
                 }
                 return@withLock ""
@@ -73,14 +74,17 @@ object TikTokImageStore {
                 }
                 if (target.exists()) target.delete()
                 if (!part.renameTo(target)) {
-                    runCatching { part.copyTo(target, overwrite = true); part.delete() }
+                    part.copyTo(target, overwrite = true)
+                    deleteBestEffort(part, "Bild-Teildatei nicht löschbar")
                 }
                 cleanup(app)
                 Log.i(TAG, "Bild $messageId geladen: ${target.length()} B")
                 target.absolutePath
+            } catch (error: CancellationException) {
+                throw error
             } catch (error: Exception) {
                 Log.w(TAG, "Bild $messageId fehlgeschlagen: ${error.message}")
-                runCatching { part.delete() }
+                deleteBestEffort(part, "Bild-Teildatei nicht löschbar")
                 ""
             }
         }
@@ -121,7 +125,11 @@ object TikTokImageStore {
             Log.w(TAG, "Bild Download fehlgeschlagen: ${error.message}")
             null
         } finally {
-            runCatching { verbindung?.disconnect() }
+            try {
+                verbindung?.disconnect()
+            } catch (error: Exception) {
+                Log.w(TAG, "Bild-Verbindung nicht trennbar: ${error.message}")
+            }
         }
     }
 
@@ -144,6 +152,18 @@ object TikTokImageStore {
         if (alle.size <= MAX_DATEIEN) return
         alle.sortedBy { it.lastModified() }
             .take(alle.size - MAX_DATEIEN)
-            .forEach { runCatching { it.delete() } }
+            .forEach { deleteBestEffort(it, "Altes Bild nicht löschbar") }
+    }
+
+    private fun deleteBestEffort(file: File, operation: String) {
+        try {
+            if (!file.delete() && file.exists()) {
+                Log.w(TAG, "$operation: ${file.name}")
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            Log.w(TAG, "$operation ${file.name}: ${error.message}")
+        }
     }
 }

@@ -1,6 +1,7 @@
 package com.tabslify.tabs.tiktok
 
 import android.content.Context
+import androidx.core.content.edit
 import com.tabslify.core.logging.Log
 import com.tabslify.quiethoursnotificationhelper.laptopIp
 import com.tabslify.quiethoursnotificationhelper.laptopName
@@ -15,7 +16,6 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
-import androidx.core.content.edit
 
 data class TikTokSession(val cookie: String, val deviceId: String)
 
@@ -160,9 +160,11 @@ object TikTokCookieRepository {
     }.getOrDefault("")
 
     private fun rememberHost(context: Context, host: String) {
-        runCatching {
+        try {
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .edit { putString(KEY_PC_HOST, host)}
+        } catch (error: Exception) {
+            Log.w(TAG, "PC-Adresse nicht speicherbar: ${error.message}")
         }
     }
 

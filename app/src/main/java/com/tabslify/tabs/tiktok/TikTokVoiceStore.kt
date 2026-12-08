@@ -2,6 +2,7 @@ package com.tabslify.tabs.tiktok
 
 import android.content.Context
 import com.tabslify.core.logging.Log
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -63,17 +64,24 @@ object TikTokVoiceStore {
                 }
                 if (target.exists()) target.delete()
                 if (!part.renameTo(target)) {
-                    runCatching { part.copyTo(target, overwrite = true); part.delete() }
+                    part.copyTo(target, overwrite = true)
+                    deleteBestEffort(part, "Sprachnachricht-Teildatei nicht löschbar")
                 }
                 cleanup(app)
                 Log.i(TAG, "Sprachnachricht $messageId geladen: ${target.length()} B")
                 "file://" + target.absolutePath
+            } catch (error: CancellationException) {
+                throw error
             } catch (error: Exception) {
                 Log.w(TAG, "Sprachnachricht $messageId fehlgeschlagen: ${error.message}")
-                runCatching { part.delete() }
+                deleteBestEffort(part, "Sprachnachricht-Teildatei nicht löschbar")
                 ""
             } finally {
-                runCatching { verbindung?.disconnect() }
+                try {
+                    verbindung?.disconnect()
+                } catch (error: Exception) {
+                    Log.w(TAG, "Sprachnachricht-Verbindung nicht trennbar: ${error.message}")
+                }
             }
         }
 
@@ -82,6 +90,18 @@ object TikTokVoiceStore {
         if (alle.size <= MAX_DATEIEN) return
         alle.sortedBy { it.lastModified() }
             .take(alle.size - MAX_DATEIEN)
-            .forEach { runCatching { it.delete() } }
+            .forEach { deleteBestEffort(it, "Alte Sprachnachricht nicht löschbar") }
+    }
+
+    private fun deleteBestEffort(file: File, operation: String) {
+        try {
+            if (!file.delete() && file.exists()) {
+                Log.w(TAG, "$operation: ${file.name}")
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            Log.w(TAG, "$operation ${file.name}: ${error.message}")
+        }
     }
 }

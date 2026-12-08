@@ -61,7 +61,6 @@ import kotlinx.coroutines.launch
 @Composable
 fun TikTokProfileScreen(
     conversation: TikTokConversation?,
-    selfUid: String,
     selfName: String,
     isSelf: Boolean,
     onBack: () -> Unit,
@@ -101,8 +100,8 @@ fun TikTokProfileScreen(
             .filter { message ->
                 val conv = feedState.conversations.firstOrNull { it.convId == message.convId }
                 conv?.peerId == peerId &&
-                    message.mediaUrl.isNotEmpty() &&
-                    message.mediaKind != "voice"
+                    message.mediaKind != "voice" &&
+                    (message.mediaUrl.isNotEmpty() || message.mediaVid.isNotEmpty())
             }
             .sortedByDescending { it.timestamp }
             .distinctBy { it.id }
@@ -165,6 +164,7 @@ fun TikTokProfileScreen(
                         TikTokStreakChip(
                             value = conversation.streak.value,
                             active = conversation.streak.active,
+                            grey = conversation.streak.grey,
                             restorable = conversation.streak.restorable
                         )
                     }
@@ -258,7 +258,7 @@ fun TikTokProfileScreen(
             if (!isSelf && !isLoading && sharedMedia.isEmpty()) {
                 item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
                     Text(
-                        text = "Videos und Fotos aus diesem Chat appear hier.",
+                        text = "Videos und Fotos aus diesem Chat erscheinen hier.",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary,
                         modifier = Modifier.padding(vertical = 8.dp)

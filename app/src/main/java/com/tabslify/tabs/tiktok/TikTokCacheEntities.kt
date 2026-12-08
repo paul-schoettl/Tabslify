@@ -36,6 +36,7 @@ data class CachedMessage(
     val senderId: String,
     val text: String,
     val timestamp: Long,
+    val timestampUs: Long = 0L,
     val isOwn: Boolean,
     val mediaUrl: String,
     val mediaKind: String,

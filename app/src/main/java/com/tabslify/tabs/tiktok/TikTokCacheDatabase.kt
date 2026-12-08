@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import com.tabslify.core.logging.Log
 import java.io.File
 
 @Database(
@@ -16,6 +17,8 @@ abstract class TikTokCacheDatabase : RoomDatabase() {
     abstract fun messageDao(): TikTokMessageDao
 
     companion object {
+        private const val TAG = "TikTokCacheDatabase"
+
         @Volatile
         private var INSTANCE: TikTokCacheDatabase? = null
 
@@ -37,13 +40,23 @@ abstract class TikTokCacheDatabase : RoomDatabase() {
             }
 
         private fun cleanup(context: Context) {
-            runCatching {
+            try {
                 val alt = context.getDatabasePath(DATEINAME)
                 if (alt.exists()) {
-                    alt.delete()
-                    File(alt.absolutePath + "-wal").delete()
-                    File(alt.absolutePath + "-shm").delete()
+                    if (!alt.delete() && alt.exists()) {
+                        Log.w(TAG, "Alte Cache-Datenbank nicht löschbar")
+                    }
+                    val wal = File(alt.absolutePath + "-wal")
+                    if (!wal.delete() && wal.exists()) {
+                        Log.w(TAG, "Altes Cache-WAL nicht löschbar")
+                    }
+                    val shm = File(alt.absolutePath + "-shm")
+                    if (!shm.delete() && shm.exists()) {
+                        Log.w(TAG, "Alter Cache-SHM nicht löschbar")
+                    }
                 }
+            } catch (error: Exception) {
+                Log.w(TAG, "Alte Cache-Datenbank nicht löschbar: ${error.message}")
             }
         }
     }

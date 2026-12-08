@@ -16,7 +16,7 @@ object TikTokFollowClient {
 
     suspend fun setFollow(context: Context, userId: String, follow: Boolean): Boolean =
         withContext(Dispatchers.IO) {
-            if (userId.isEmpty()) throw TikTokDmException(400, "Kein Nutzer")
+            if (userId.isEmpty()) throw TikTokDmException("Kein Nutzer")
             val session = TikTokCookieRepository.session(context)
             val fields = appParams(session.deviceId).toMutableMap()
             fields["user_id"] = userId
@@ -58,19 +58,18 @@ object TikTokFollowClient {
                     .orEmpty()
                 if (code !in 200..299) {
                     Log.w(TAG, "Follow HTTP $code: ${text.take(160)}")
-                    throw TikTokDmException(code, "Folgen fehlgeschlagen (HTTP $code)")
+                    throw TikTokDmException("Folgen fehlgeschlagen (HTTP $code)")
                 }
                 val json = runCatching { org.json.JSONObject(text) }.getOrNull()
                 val status = json?.optInt("status_code", -1) ?: -1
                 if (status != 0) {
                     val msg = json?.optString("status_msg").orEmpty()
                     Log.w(TAG, "Follow abgelehnt: $status $msg")
-                    throw TikTokDmException(status, "Folgen fehlgeschlagen${if (msg.isEmpty()) "" else ": $msg"}")
+                    throw TikTokDmException("Folgen fehlgeschlagen${if (msg.isEmpty()) "" else ": $msg"}")
                 }
-                val result = json?.optInt("follow_status", -1) ?: -1
                 follow
             } finally {
-                runCatching { verbindung?.disconnect() }
+                verbindung?.disconnect()
             }
         }
 

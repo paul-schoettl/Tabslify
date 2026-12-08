@@ -2,6 +2,7 @@ package com.tabslify.tabs.tiktok
 
 import android.content.Context
 import com.tabslify.core.logging.Log
+import com.tabslify.tabs.tiktok.TikTokProto.FrontierStreak
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.websocket.WebSockets
@@ -9,19 +10,18 @@ import io.ktor.client.plugins.websocket.webSocket
 import io.ktor.http.HttpHeaders
 import io.ktor.websocket.Frame
 import io.ktor.websocket.readBytes
-import io.ktor.websocket.send
-import com.tabslify.tabs.tiktok.TikTokProto.FrontierStreak
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlin.time.Duration.Companion.milliseconds
 
 object TikTokFrontier {
 
@@ -55,12 +55,12 @@ object TikTokFrontier {
                     Log.w(TAG, "Frontier getrennt: ${it.message}")
                 }.getOrDefault(0L)
                 _connected.value = false
-                if (connectedFor > 30_000L) {
-                    delayMs = RECONNECT_DELAY_MS
+                delayMs = if (connectedFor > 30_000L) {
+                    RECONNECT_DELAY_MS
                 } else {
-                    delayMs = (delayMs * 2).coerceAtMost(RECONNECT_DELAY_MAX_MS)
+                    (delayMs * 2).coerceAtMost(RECONNECT_DELAY_MAX_MS)
                 }
-                delay(delayMs)
+                delay(delayMs.milliseconds)
             }
         }
         Log.i(TAG, "Frontier client started")
@@ -71,7 +71,11 @@ object TikTokFrontier {
         loop = null
         scope?.cancel()
         scope = null
-        runCatching { http?.close() }
+        try {
+            http?.close()
+        } catch (error: Exception) {
+            Log.w(TAG, "Frontier-Client nicht schließbar: ${error.message}")
+        }
         http = null
         _connected.value = false
     }
@@ -141,18 +145,17 @@ object TikTokFrontier {
                             }
                         }
                     }
-                    for (reaction in reactions) {
+                    for ((serverMessageId, convShortId, emoji, add) in reactions) {
                         Log.i(
                             TAG,
-                            "Reaktions-Push: msg=${reaction.serverMessageId} " +
-                                "conv=${reaction.convShortId} emoji=${reaction.emoji} add=${reaction.add}"
+                            "Reaktions-Push: msg=$serverMessageId " +
+                                "conv=$convShortId emoji=$emoji add=$add"
                         )
                         _lastPush.value = System.currentTimeMillis()
                         TikTokDmClient.applyFrontierReaction(
-                            reaction.serverMessageId,
-                            reaction.convShortId,
-                            reaction.emoji,
-                            reaction.add
+                            serverMessageId,
+                            emoji,
+                            add
                         )
                     }
                     if (pushes.isEmpty()) continue
@@ -181,7 +184,7 @@ object TikTokFrontier {
         val state = when {
             restorable -> TikTokStreak(restorable = true, changedAt = now)
             ended -> TikTokStreak(changedAt = now)
-            push.counter > 0 -> TikTokStreak(active = true, value = push.counter, changedAt = now)
+            push.counter > 0 -> TikTokStreak(active = true, changedAt = now)
             push.scene.contains("streak_new") || push.cmdType == 1 ->
                 TikTokStreak(active = true, changedAt = now)
             else -> return

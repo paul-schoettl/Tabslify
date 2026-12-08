@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -29,11 +30,12 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -103,7 +105,7 @@ fun TikTokInboxScreen(
             val matchesFilter = when (filter) {
                 InboxFilter.ALL -> true
                 InboxFilter.UNREAD -> conversation.unread > 0
-                InboxFilter.STREAKS -> conversation.streak.active || conversation.streak.restorable
+                InboxFilter.STREAKS -> conversation.streak.visible
             }
             matchesTerm && matchesFilter
         }
@@ -115,7 +117,10 @@ fun TikTokInboxScreen(
     Column(modifier = Modifier.fillMaxSize()) {
         TikTokTopBar(
             title = "TikTok",
-            subtitle = if (unreadChats > 0) "$unreadChats Chats mit newOnes Nachrichten" else null,
+            subtitle = if (unreadChats > 0) {
+                if (unreadChats == 1) "1 Chat mit neuen Nachrichten"
+                else "$unreadChats Chats mit neuen Nachrichten"
+            } else null,
             leading = {
                 TikTokAvatar(
                     uid = selfUid,
@@ -293,7 +298,10 @@ fun TikTokInboxScreen(
 
     val target = actionTarget
     if (target != null) {
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val sheetState = rememberBottomSheetState(
+            initialValue = SheetValue.Hidden,
+            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)
+        )
         ModalBottomSheet(
             onDismissRequest = { actionTarget = null },
             sheetState = sheetState
@@ -398,6 +406,7 @@ private fun InboxRow(
                 TikTokStreakChip(
                     value = conversation.streak.value,
                     active = conversation.streak.active,
+                    grey = conversation.streak.grey,
                     restorable = conversation.streak.restorable
                 )
                 Spacer(Modifier.weight(1f))
@@ -421,10 +430,20 @@ private fun InboxRow(
                     Spacer(Modifier.width(8.dp))
                     Box(
                         modifier = Modifier
-                            .size(9.dp)
+                            .defaultMinSize(minWidth = 18.dp, minHeight = 18.dp)
                             .clip(CircleShape)
                             .background(TikTokTokens.UnreadDot)
-                    )
+                            .padding(horizontal = 5.dp, vertical = 1.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (conversation.unread > 99) "99+" else conversation.unread.toString(),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
         }

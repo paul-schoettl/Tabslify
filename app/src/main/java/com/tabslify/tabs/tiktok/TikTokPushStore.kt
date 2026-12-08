@@ -1,11 +1,11 @@
 package com.tabslify.tabs.tiktok
 
 import android.content.Context
-import com.tabslify.core.logging.Log
 import androidx.core.content.edit
+import com.tabslify.core.logging.Log
+import com.tabslify.core.objects.Config
 import io.github.jan.supabase.functions.functions
 import io.github.jan.supabase.postgrest.from
-import com.tabslify.core.objects.Config
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.buildJsonObject
@@ -33,11 +33,10 @@ object TikTokPushStore {
     }
 
     fun isOwnReport(context: Context, reportedOrigin: String): Boolean {
-        if (reportedOrigin.isEmpty()) return false
-        return reportedOrigin == origin(context)
+        return reportedOrigin.isNotEmpty() && reportedOrigin == origin(context)
     }
 
-    fun conversation(context: Context, convId: String): TikTokConversation? =
+    fun conversation(convId: String): TikTokConversation? =
         runCatching { TikTokDmClient.currentConversation(convId) }.getOrNull()
 
     fun remember(context: Context, convId: String, name: String, text: String) {        if (convId.isEmpty()) return

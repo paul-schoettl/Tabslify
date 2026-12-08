@@ -6,7 +6,6 @@ import com.tabslify.core.logging.Log
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.HttpTimeout
-import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
@@ -16,11 +15,12 @@ import io.ktor.http.contentType
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
+import kotlin.time.Duration.Companion.milliseconds
 
 data class TikTokFeedVideo(
     val videoId: String,
@@ -43,16 +43,12 @@ object TikTokFeedApi {
     private const val TAG = "TikTokOffline"
     private const val HOST = "https://api16-normal-useastred.tiktokv.eu"
     private const val PFAD_FEED = "/aweme/v1/feed/"
-    private const val PFAD_DETAIL = "/aweme/v1/aweme/detail/"
-    private const val PFAD_USER = "/aweme/v1/user/post/"
     private const val PREFS = "tiktok_feed"
     private const val VERSION_NAME = "39.8.2"
     private const val VERSION_CODE = "390802"
     private const val AB_VERSION = "39.8.2"
     private const val BUILD_NUMBER = "39.8.2"
     private const val MIN_ABSTAND_MS = 2_000L
-    private const val FEED_CACHE_JSON = "feed_cache.json"
-    private const val FEED_CACHE_MAX = 60
     private const val USER_AGENT =
         "com.zhiliaoapp.musically/2023508030 (Linux; U; Android 13; de_DE; Pixel 7; " +
             "Build/TD1A.220804.031; Cronet/58.0.2991.0)"
@@ -81,7 +77,6 @@ object TikTokFeedApi {
         val installId = prefs.getString("install_id", null) ?: randomNumber().also {
             prefs.edit { putString("install_id", it) }
         }
-        val iid = installId
         val cdid = prefs.getString("cdid", null) ?: UUID.randomUUID().toString().also {
             prefs.edit { putString("cdid", it) }
         }
@@ -108,7 +103,7 @@ object TikTokFeedApi {
             "device_type" to "Pixel 7",
             "dpi" to "420",
             "host_abi" to "arm64-v8a",
-            "iid" to iid,
+            "iid" to installId,
             "install_id" to installId,
             "is_pad" to "0",
             "language" to "de",
@@ -137,7 +132,7 @@ object TikTokFeedApi {
             fields["max_cursor"] = cursor.toString()
             fields["min_cursor"] = cursor.toString()
         }
-        return fields.entries.joinToString("&") { (k, v) -> "$k=${urlEnc(v)}" }
+        return fields.entries.joinToString("&") { [k, v] -> "$k=${urlEnc(v)}" }
     }
 
     private var lastCall = 0L
@@ -153,6 +148,21 @@ object TikTokFeedApi {
         val response = fetch(app, "$HOST$PFAD_FEED", params, "")
         parseFeed(response)
     }
+
+    /**
+     * Löst ein einzelnes Video über den Feed-Endpunkt auf. `/aweme/detail/` liefert mit der
+     * App-Session nur leere 200er, der Feed akzeptiert dagegen `aweme_id` und liefert die
+     * frisch signierten Play-URLs.
+     */
+    suspend fun videoById(context: Context, videoId: String): TikTokFeedVideo? =
+        withContext(Dispatchers.IO) {
+            if (videoId.isEmpty()) return@withContext null
+            val app = context.applicationContext
+            val params = deviceParams(app, 0, 0L)
+            val response = fetch(app, "$HOST$PFAD_FEED", params, "", "aweme_id=$videoId")
+            val videos = parseFeed(response)
+            videos.firstOrNull { it.videoId == videoId } ?: videos.firstOrNull()
+        }
 
     suspend fun loadFeedPage(
         context: Context,
@@ -192,7 +202,7 @@ object TikTokFeedApi {
         lock.withLock {
             val now = System.currentTimeMillis()
             val warten = MIN_ABSTAND_MS - (now - lastCall)
-            if (warten > 0L) delay(warten)
+            if (warten > 0L) delay(warten.milliseconds)
             lastCall = System.currentTimeMillis()
         }
     }
@@ -203,38 +213,19 @@ object TikTokFeedApi {
         val error: String?
     )
 
-    suspend fun detail(context: Context, videoId: String): List<TikTokFeedVideo> =
-        withContext(Dispatchers.IO) {
-            val app = context.applicationContext
-            val params = deviceParams(app, 0)
-            val body = "aweme_ids=%5B%22$videoId%22%5D&request_source=0"
-            val response = fetch(app, "$HOST$PFAD_DETAIL", params, body)
-            parseFeed(response)
-        }
-
-    suspend fun userPosts(
-        context: Context,
-        secUid: String,
-        count: Int = ANZAHL,
-        cursor: Long = 0L
-    ): List<TikTokFeedVideo> = withContext(Dispatchers.IO) {
-        val app = context.applicationContext
-        val params = deviceParams(app, count, cursor) + "&secUid=$secUid&post_item_list_request_type=0"
-        val response = fetch(app, "$HOST$PFAD_USER", params, "")
-        parseFeed(response)
-    }
-
     private suspend fun fetch(
         context: Context,
         url: String,
         params: String,
-        body: String
+        body: String,
+        extraParams: String = ""
     ): String {
         awaitSpacing()
         val cookie = sessionCookie(context)
+        val signedParams = if (extraParams.isEmpty()) params else "$params&$extraParams"
         val unix = System.currentTimeMillis() / 1000L
         val header = TikTokSignatur.signiere(
-            params = params,
+            params = signedParams,
             payload = body,
             cookie = cookie,
             unix = unix,
@@ -246,10 +237,10 @@ object TikTokFeedApi {
         )
         val body = if (body.isEmpty()) ByteArray(0) else gzipBody(body)
         val response = try {
-            client.post("$url?$params") {
+            client.post("$url?$signedParams") {
                 header("User-Agent", USER_AGENT)
                 header("Cookie", cookie)
-                for ((name, value) in header) header(name, value)
+                for ([name, value] in header) header(name, value)
                 contentType(ContentType.Application.FormUrlEncoded)
                 if (body.isNotEmpty()) header("Content-Encoding", "gzip")
                 setBody(body)
@@ -294,7 +285,10 @@ object TikTokFeedApi {
                 Log.w(TAG, "Feed status_code=$status ${root.optString("status_msg")}")
                 return emptyList()
             }
-            val list = root.optJSONArray("aweme_list") ?: return emptyList()
+            val list = root.optJSONArray("aweme_list")
+                ?: JSONArray().apply {
+                    root.optJSONObject("aweme_detail")?.let { put(it) }
+                }
             val raus = mutableListOf<TikTokFeedVideo>()
             for (i in 0 until list.length()) {
                 val entry = list.optJSONObject(i) ?: continue

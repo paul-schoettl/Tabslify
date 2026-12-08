@@ -1,6 +1,7 @@
+@file:Suppress("DestructingShortFormNameMismatch")
+
 package com.tabslify.tabs.tiktok
 
-import com.tabslify.core.logging.Log
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -56,13 +57,14 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.tabslify.core.logging.Log
 import com.tabslify.core.ui.AlertDialogTabslify
 import com.tabslify.core.ui.BgSurface
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import java.io.File
 import java.util.Locale
+import kotlin.time.Duration.Companion.milliseconds
 
 private const val TAG = "TikTokOffline"
 
@@ -147,22 +149,22 @@ fun OfflineLibraryScreen(
                 Button(
                     onClick = {
                         scope.launch {
-                            for (candidate in candidates) {
-                                if (videos.any { it.videoId == candidate.videoId }) continue
+                            for ((videoId, title, author, _, coverUrl, durationMillis, urls) in candidates) {
+                                if (videos.any { it.videoId == videoId }) continue
                                 runCatching {
                                     TikTokOfflineDownloader.enqueue(
                                         context,
                                         OfflineAntrag(
-                                            videoId = candidate.videoId,
-                                            title = candidate.title,
-                                            author = candidate.author,
-                                            coverUrl = candidate.coverUrl,
-                                            durationMs = candidate.durationMillis,
-                                            urls = candidate.urls
+                                            videoId = videoId,
+                                            title = title,
+                                            author = author,
+                                            coverUrl = coverUrl,
+                                            durationMs = durationMillis,
+                                            urls = urls
                                         )
                                     )
                                 }.onFailure {
-                                    Log.w(TAG, "Alle laden: ${candidate.videoId} ${it.message}")
+                                    Log.w(TAG, "Alle laden: $videoId ${it.message}")
                                 }
                             }
                         }
@@ -266,8 +268,8 @@ fun OfflineLibraryScreen(
                                 onClick = {
                                     scope.launch {
                                         runCatching {
-                                            val detail = TikTokFeedApi.detail(context, videoId)
-                                            val matches = detail.firstOrNull() ?: return@launch
+                                            val matches = TikTokFeedApi.videoById(context, videoId)
+                                                ?: return@launch
                                             TikTokOfflineDownloader.enqueue(
                                                 context,
                                                 OfflineAntrag(
@@ -623,23 +625,22 @@ private fun OfflinePlayer(video: OfflineVideo) {
     LaunchedEffect(video.videoId) {
         while (true) {
             TikTokOfflineStore.savePosition(context, video.videoId, exo?.currentPosition ?: 0L)
-            delay(2000)
+            delay(2000.milliseconds)
         }
     }
-    val player = exo
-    if (player == null) {
+    if (exo == null) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text("Datei fehlt", color = Color.White)
         }
         return
     }
-    DisposableEffect(player) {
-        onDispose { player.release() }
+    DisposableEffect(exo) {
+        onDispose { exo.release() }
     }
     AndroidView(
         factory = { ctx ->
             PlayerView(ctx).apply {
-                this.player = player
+                this.player = exo
                 useController = true
                 resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
             }

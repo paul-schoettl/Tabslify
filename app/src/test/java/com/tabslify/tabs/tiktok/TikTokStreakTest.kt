@@ -73,7 +73,7 @@ class TikTokStreakTest {
     }
 
     @Test
-    fun markReadRequestUsesWebCommandTimestampAndUnreadCounts() {
+    fun markReadRequestUsesV3CommandAndTimestampUs() {
         val meta = TikTokConvMeta(
             convId = CONVERSATION,
             convType = 1,
@@ -87,17 +87,64 @@ class TikTokStreakTest {
             emptyMap(),
             "device",
             meta,
-            readMessageTimestampUs = 1_796_465_088_805_000L,
-            conversationUnreadCount = 3,
-            totalUnreadCount = 5
+            readMessageTimestampUs = 1_791_816_210_069_976L,
+            conversationUnreadCount = 0,
+            totalUnreadCount = 0
         )
 
         val description = TikTokProto.describeFrame(request)
         assertTrue(description.contains(".1 = 604"))
         assertTrue(description.contains(".2 = 1"))
-        assertTrue(description.contains("8.604.4 = 1796465088805000"))
-        assertTrue(description.contains("8.604.5 = 3"))
-        assertTrue(description.contains("8.604.6 = 5"))
+        assertTrue(description.contains(".3 text 1.6.0"))
+        assertTrue(description.contains("8.604.1 text $CONVERSATION"))
+        assertTrue(description.contains("8.604.2 = 2"))
+        assertTrue(description.contains("8.604.3 = 1"))
+        assertTrue(description.contains("8.604.4 = 1791816210069976"))
+        assertTrue(description.contains("8.604.5 = 0"))
+        assertTrue(description.contains("8.604.6 = 0"))
+    }
+
+    @Test
+    fun batchAckUsesBatchCommandAndServerMessageIds() {
+        val request = TikTokProto.buildBatchAckRequest(
+            emptyMap(),
+            "device",
+            listOf("123", "456")
+        )
+
+        val description = TikTokProto.describeFrame(request)
+        assertTrue(description.contains(".1 = 707"))
+        assertTrue(description.contains(".2 = 10000"))
+        assertTrue(description.contains("8.707.1.1 text 123"))
+        assertTrue(description.contains("8.707.1.1 text 456"))
+        assertTrue(description.contains("8.707.1.3 = 7"))
+        assertTrue(description.contains("8.707.1.6 = 1"))
+    }
+
+    @Test
+    fun participantsReadIndexParsesBothPeers() {
+        val addrA = varintField(1, 7469077275818066977L) + varintField(3, 1796476122104001L)
+        val addrB = varintField(1, 7469075901474161686L) + varintField(3, 1796475748799790L)
+        val group = bytesField(1, addrA) + bytesField(1, addrB)
+        val frame = bytesField(6, bytesField(2000, group))
+
+        val result = TikTokProto.parseParticipantsReadIndex(frame)
+
+        assertEquals(1796476122104001L, result["7469077275818066977"])
+        assertEquals(1796475748799790L, result["7469075901474161686"])
+    }
+
+    @Test
+    fun participantsReadIndexRequestUsesShortIdFirst() {
+        val request = TikTokProto.buildParticipantsReadIndexRequest(
+            emptyMap(), "device", 7696878946750939424L, 1, CONVERSATION
+        )
+        val description = TikTokProto.describeFrame(request)
+        assertTrue(description.contains(".1 = 2000"))
+        assertTrue(description.contains(".2 = 10000"))
+        assertTrue(description.contains("8.2000.1 = 7696878946750939424"))
+        assertTrue(description.contains("8.2000.2 = 1"))
+        assertTrue(description.contains("8.2000.3 text $CONVERSATION"))
     }
 
     private fun initResponse(vararg messages: ByteArray): ByteArray {
@@ -166,5 +213,6 @@ class TikTokStreakTest {
 
     private companion object {
         const val CONVERSATION = "0:1:100:200"
+        const val SELF = "100"
     }
 }

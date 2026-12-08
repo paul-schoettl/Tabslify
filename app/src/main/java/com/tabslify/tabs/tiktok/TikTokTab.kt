@@ -17,6 +17,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -26,7 +27,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
-import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.tabslify.core.logging.Log
@@ -34,9 +34,20 @@ import com.tabslify.core.ui.AccentSoft
 import com.tabslify.core.ui.BgDeep
 import com.tabslify.core.ui.BgSurface
 import com.tabslify.core.ui.SharedViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 private const val TAG = "TikTokTab"
+
+private suspend fun tiktokTabBestEffort(action: String, block: suspend () -> Unit) {
+    try {
+        block()
+    } catch (error: CancellationException) {
+        throw error
+    } catch (error: Exception) {
+        Log.w(TAG, "$action fehlgeschlagen: ${error.message}")
+    }
+}
 
 sealed class TikTokRoute {
     data object Inbox : TikTokRoute()
@@ -58,7 +69,7 @@ fun TikTokTabContent(svm: SharedViewModel = viewModel()) {
     var isLoading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var route by remember { mutableStateOf<TikTokRoute>(TikTokRoute.Inbox) }
-    var mediaViewerIndex by remember { mutableStateOf(-1) }
+    var mediaViewerIndex by remember { mutableIntStateOf(-1) }
     var mediaViewerList by remember { mutableStateOf<List<TikTokMessage>>(emptyList()) }
     var diagnosticsOpen by remember { mutableStateOf(false) }
     val pendingConv by svm.pendingTikTokOpen.collectAsState()
@@ -76,7 +87,14 @@ fun TikTokTabContent(svm: SharedViewModel = viewModel()) {
         scope.launch {
             runCatching { TikTokDmClient.openConversation(context, match.convId) }
                 .onFailure { error = it.message }
-            runCatching { TikTokDmClient.markRead(context, match.convId) }
+            tiktokTabBestEffort("Nachrichten bestätigen") {
+                TikTokDmClient.ackMessages(context, match.convId)
+            }
+        }
+        scope.launch {
+            tiktokTabBestEffort("Konversation als gelesen markieren") {
+                TikTokDmClient.markRead(context, match.convId)
+            }
         }
     }
 
@@ -108,7 +126,6 @@ fun TikTokTabContent(svm: SharedViewModel = viewModel()) {
         TikTokFrontier.start(context)
         scope.launch { TikTokOfflineStore.loadStore(context) }
         TikTokOfflineDownloader.starteAutoKontrolle(context)
-        TikTokDmClient.startStreakBacklog(context)
         onDispose {
             TikTokDmClient.setOpenConversation("")
             TikTokDmClient.stopPolling()
@@ -119,8 +136,17 @@ fun TikTokTabContent(svm: SharedViewModel = viewModel()) {
         route = TikTokRoute.Chat(conversation.convId)
         TikTokDmClient.setOpenConversation(conversation.convId)
         scope.launch {
-            runCatching { TikTokDmClient.openConversation(context, conversation.convId) }
-            runCatching { TikTokDmClient.markRead(context, conversation.convId) }
+            tiktokTabBestEffort("Konversation als gelesen markieren") {
+                TikTokDmClient.markRead(context, conversation.convId)
+            }
+        }
+        scope.launch {
+            tiktokTabBestEffort("Konversation öffnen") {
+                TikTokDmClient.openConversation(context, conversation.convId)
+            }
+            tiktokTabBestEffort("Nachrichten bestätigen") {
+                TikTokDmClient.ackMessages(context, conversation.convId)
+            }
         }
     }
 
@@ -186,22 +212,27 @@ fun TikTokTabContent(svm: SharedViewModel = viewModel()) {
                                 messages = feed.messages.filter { it.convId == convId },
                                 hasMore = convId in feed.hasMore,
                                 isLoading = loadingConv == convId,
+                                peerReadIndexUs = feed.peerReadIndex[convId] ?: 0L,
                                 onLoadMore = {
                                     scope.launch {
-                                        runCatching { TikTokDmClient.loadMore(context, convId) }
+                                        tiktokTabBestEffort("Weitere Nachrichten laden") {
+                                            TikTokDmClient.loadMore(context, convId)
+                                        }
                                     }
                                 },
                                 onBack = { backToInbox() },
                                 onSent = {
                                     scope.launch {
-                                        runCatching { TikTokDmClient.openConversation(context, convId) }
+                                        tiktokTabBestEffort("Konversation aktualisieren") {
+                                            TikTokDmClient.openConversation(context, convId)
+                                        }
                                     }
                                 },
                                 onOpenProfile = { route = TikTokRoute.Profile(convId) },
                                 onOpenMedia = { tapped ->
                                     val list = feed.messages
                                         .filter { it.convId == convId }
-                                        .filter { it.mediaUrl.isNotEmpty() && it.mediaKind != "voice" }
+                                        .filter { it.mediaKind != "voice" && (it.mediaUrl.isNotEmpty() || it.mediaKind == "video") }
                                         .sortedBy { it.timestamp }
                                     val index = list.indexOfFirst { it.id == tapped.id }
                                     if (index >= 0) {
@@ -217,7 +248,6 @@ fun TikTokTabContent(svm: SharedViewModel = viewModel()) {
                         val conversation = feed.conversations.firstOrNull { it.convId == target.convId }
                         TikTokProfileScreen(
                             conversation = conversation,
-                            selfUid = feed.selfId,
                             selfName = "",
                             isSelf = false,
                             onBack = { backToInbox() },
@@ -228,7 +258,6 @@ fun TikTokTabContent(svm: SharedViewModel = viewModel()) {
 
                     TikTokRoute.SelfProfile -> TikTokProfileScreen(
                         conversation = null,
-                        selfUid = feed.selfId,
                         selfName = "",
                         isSelf = true,
                         onBack = { backToInbox() },

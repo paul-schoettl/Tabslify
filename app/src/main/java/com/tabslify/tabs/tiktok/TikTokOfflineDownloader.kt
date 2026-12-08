@@ -3,8 +3,8 @@ package com.tabslify.tabs.tiktok
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
-import com.tabslify.core.logging.Log
 import androidx.core.app.NotificationCompat
+import com.tabslify.core.logging.Log
 import com.tabslify.core.objects.tNotify
 import com.tabslify.widget.HandyLampClient
 import io.ktor.client.HttpClient
@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.FileOutputStream
+import kotlin.time.Duration.Companion.milliseconds
 
 object TikTokOfflineDownloader {
 
@@ -92,8 +93,7 @@ object TikTokOfflineDownloader {
         val app = context.applicationContext
         if (url.isBlank()) return@withContext 0L
         val header = runCatching {
-            client.head(url) { headers(this, app) }
-                .let { length(it) }
+            length(client.head(url) { headers(this, app) })
         }.getOrDefault(0L)
         if (header > 0L) return@withContext header
         runCatching {
@@ -115,7 +115,7 @@ object TikTokOfflineDownloader {
 
     private fun enqueueRequest(context: Context, request: OfflineAntrag) {
         if (queue.value.none { it.videoId == request.videoId }) {
-            queue.value = queue.value + request
+            queue.value += request
         }
         startWorker(context)
     }
@@ -134,7 +134,7 @@ object TikTokOfflineDownloader {
                 queue.value = queue.value.filterNot { it.videoId == request.videoId }
                 try {
                     download(context, request)
-                } catch (e: DownloadCancelled) {
+                } catch (_: DownloadCancelled) {
                     discarded.remove(request.videoId)
                     Log.i(TAG, "Download discarded ${request.videoId}")
                     TikTokOfflineStore.clearProgress(request.videoId)
@@ -181,23 +181,23 @@ object TikTokOfflineDownloader {
             return
         }
         var used = 0
-        for (video in rows) {
+        for ((videoId, title, author, coverUrl, streamUrl, durationMs, sizeBytes) in rows) {
             if (used >= limit) break
-            if (video.streamUrl.isEmpty()) continue
-            if (video.sizeBytes > 0L && freeBytes - video.sizeBytes < TikTokOfflineStore.SCHRITT_BYTES) break
+            if (streamUrl.isEmpty()) continue
+            if (sizeBytes > 0L && freeBytes - sizeBytes < TikTokOfflineStore.SCHRITT_BYTES) break
             enqueueRequest(
                 app,
                 OfflineAntrag(
-                    videoId = video.videoId,
-                    title = video.title,
-                    author = video.author,
-                    coverUrl = video.coverUrl,
-                    durationMs = video.durationMs,
-                    urls = listOf(video.streamUrl)
+                    videoId = videoId,
+                    title = title,
+                    author = author,
+                    coverUrl = coverUrl,
+                    durationMs = durationMs,
+                    urls = listOf(streamUrl)
                 )
             )
             used++
-            Log.i(TAG, "Auto lädt ${video.videoId} ${video.title.take(40)}")
+            Log.i(TAG, "Auto lädt $videoId ${title.take(40)}")
         }
     }
 
@@ -265,31 +265,41 @@ object TikTokOfflineDownloader {
         var loaded = if (resume) beginn else 0L
         var currentState = 0L
         var lastMessage = 0L
-        FileOutputStream(part, resume).use { fileStream ->
-            val buffer = ByteArray(PUFFER)
-            TikTokOfflineStore.setProgress(request.videoId, fraction(loaded, expected))
-            while (true) {
-                if (discarded.contains(request.videoId)) throw DownloadCancelled()
-                val read = kanal.readAvailable(buffer, 0, buffer.size)
-                if (read < 0) break
-                if (read == 0) {
-                    delay(20)
-                    continue
-                }
-                fileStream.write(buffer, 0, read)
-                loaded += read
-                if (loaded - currentState >= SCHRITT_MELDUNG) {
-                    currentState = loaded
-                    val percent = fraction(loaded, expected)
-                    TikTokOfflineStore.setProgress(request.videoId, percent)
-                    val now = System.currentTimeMillis()
-                    if (now - lastMessage >= MELDUNG_ALLE_MS) {
-                        lastMessage = now
-                        sendUpdate(context, "Lade Video", request.title, percent, true, expected, loaded)
+        withContext(Dispatchers.IO) {
+            FileOutputStream(part, resume).use { fileStream ->
+                val buffer = ByteArray(PUFFER)
+                TikTokOfflineStore.setProgress(request.videoId, fraction(loaded, expected))
+                while (true) {
+                    if (discarded.contains(request.videoId)) throw DownloadCancelled()
+                    val read = kanal.readAvailable(buffer, 0, buffer.size)
+                    if (read < 0) break
+                    if (read == 0) {
+                        delay(20.milliseconds)
+                        continue
+                    }
+                    fileStream.write(buffer, 0, read)
+                    loaded += read
+                    if (loaded - currentState >= SCHRITT_MELDUNG) {
+                        currentState = loaded
+                        val percent = fraction(loaded, expected)
+                        TikTokOfflineStore.setProgress(request.videoId, percent)
+                        val now = System.currentTimeMillis()
+                        if (now - lastMessage >= MELDUNG_ALLE_MS) {
+                            lastMessage = now
+                            sendUpdate(
+                                context,
+                                "Lade Video",
+                                request.title,
+                                percent,
+                                true,
+                                expected,
+                                loaded
+                            )
+                        }
                     }
                 }
+                fileStream.flush()
             }
-            fileStream.flush()
         }
         kanal.cancel(CancellationException("Download beendet"))
         if (expected > 0L && part.length() < expected) {
@@ -330,7 +340,11 @@ object TikTokOfflineDownloader {
         total: Long = 0L,
         current: Long = 0L
     ) {
-        runCatching { kanalAnlegen(context) }
+        try {
+            kanalAnlegen(context)
+        } catch (error: Exception) {
+            Log.w(TAG, "Benachrichtigungskanal nicht anlegbar: ${error.message}")
+        }
         val build = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(
                 if (isPlaying) android.R.drawable.stat_sys_download
@@ -347,7 +361,11 @@ object TikTokOfflineDownloader {
                 build.setContentText("$text · $percent % · ${formatMb(current)} von ${formatMb(total)}")
             }
         }
-        runCatching { tNotify(context, NOTIFY_ID, build.build()) }
+        try {
+            tNotify(context, NOTIFY_ID, build.build())
+        } catch (error: Exception) {
+            Log.w(TAG, "Download-Benachrichtigung nicht sendbar: ${error.message}")
+        }
     }
 
     private fun kanalAnlegen(context: Context) {

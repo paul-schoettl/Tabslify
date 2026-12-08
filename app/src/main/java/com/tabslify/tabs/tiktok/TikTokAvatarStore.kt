@@ -68,16 +68,17 @@ object TikTokAvatarStore {
                     cleanup(app)
                     target.absolutePath
                 }.getOrElse {
-                    runCatching { part.delete() }
+                    try {
+                        if (!part.delete() && part.exists()) {
+                            Log.w(TAG, "Avatar-Teildatei nicht löschbar: ${part.name}")
+                        }
+                    } catch (error: Exception) {
+                        Log.w(TAG, "Avatar-Teildatei nicht löschbar: ${error.message}")
+                    }
                     ""
                 }
             }
         }
-
-    fun forget(context: Context, uid: String) {
-        failures.remove(uid)
-        runCatching { file(context.applicationContext, uid).delete() }
-    }
 
     private fun fetch(url: String): ByteArray? {
         var verbindung: HttpURLConnection? = null
@@ -99,7 +100,11 @@ object TikTokAvatarStore {
             Log.w(TAG, "Avatar-Download fehlgeschlagen: ${error.message}")
             null
         } finally {
-            runCatching { verbindung?.disconnect() }
+            try {
+                verbindung?.disconnect()
+            } catch (error: Exception) {
+                Log.w(TAG, "Avatar-Verbindung nicht trennbar: ${error.message}")
+            }
         }
     }
 
@@ -108,7 +113,15 @@ object TikTokAvatarStore {
         if (alle.size <= MAX_DATEIEN) return
         alle.sortedBy { it.lastModified() }
             .take(alle.size - MAX_DATEIEN)
-            .forEach { runCatching { it.delete() } }
+            .forEach { file ->
+                try {
+                    if (!file.delete() && file.exists()) {
+                        Log.w(TAG, "Altes Avatar nicht löschbar: ${file.name}")
+                    }
+                } catch (error: Exception) {
+                    Log.w(TAG, "Altes Avatar nicht löschbar ${file.name}: ${error.message}")
+                }
+            }
     }
 
     fun avatarUrl(profile: JSONObject): String {

@@ -1,9 +1,10 @@
 package com.tabslify.tabs.tiktok
 
 import android.content.Context
-import androidx.core.content.edit
 import android.os.StatFs
+import androidx.core.content.edit
 import com.tabslify.core.logging.Log
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -53,8 +54,6 @@ object TikTokOfflineStore {
 
     fun candidate(videoId: String): TikTokFeedVideo? =
         _candidates.value.firstOrNull { it.videoId == videoId }
-
-    fun isDownloaded(): Boolean = loaded
 
     suspend fun loadStore(context: Context): List<OfflineVideo> = withContext(Dispatchers.IO) {
         val app = context.applicationContext
@@ -160,12 +159,12 @@ object TikTokOfflineStore {
     }
 
     fun setProgress(videoId: String, percent: Int) {
-        _progress.value = _progress.value + (videoId to percent.coerceIn(0, 100))
+        _progress.value += (videoId to percent.coerceIn(0, 100))
     }
 
     fun clearProgress(videoId: String) {
         if (!_progress.value.containsKey(videoId)) return
-        _progress.value = _progress.value - videoId
+        _progress.value -= videoId
     }
 
     suspend fun cleanupStorage(context: Context, behalten: String? = null) = withContext(Dispatchers.IO) {
@@ -183,7 +182,7 @@ object TikTokOfflineStore {
                 sum += file(app, video).length()
                 continue
             }
-            runCatching { partFile(app, video).delete() }
+            deleteBestEffort(partFile(app, video), "Teil-Datei nicht löschbar")
             if (video.state == STATE_DONE) {
                 runCatching {
                     file(app, video).delete()
@@ -298,9 +297,17 @@ object TikTokOfflineStore {
         for (video in rows) {
             val isFileValid = file(context, video).exists()
             if (video.state == STATE_DONE && !isFileValid) {
-                runCatching { dao.delete(video.videoId) }
+                var removed = true
+                try {
+                    dao.delete(video.videoId)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    removed = false
+                    Log.w(TAG, "Fehlenden Eintrag nicht entfernbar ${video.videoId}: ${error.message}")
+                }
                 clearProgress(video.videoId)
-                Log.i(TAG, "Datei fehlt, Eintrag entfernt ${video.videoId}")
+                if (removed) Log.i(TAG, "Datei fehlt, Eintrag entfernt ${video.videoId}")
                 continue
             }
             behalten.add(video.fileName)
@@ -308,7 +315,13 @@ object TikTokOfflineStore {
             val realSize = if (isFileValid) file(context, video).length() else 0L
             if (realSize > 0L && realSize != video.sizeBytes) {
                 val neu = video.copy(sizeBytes = realSize)
-                runCatching { dao.upsert(neu) }
+                try {
+                    dao.upsert(neu)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    Log.w(TAG, "Dateigröße nicht speicherbar ${video.videoId}: ${error.message}")
+                }
                 korrigiert.add(neu)
             } else {
                 korrigiert.add(video)
@@ -316,12 +329,28 @@ object TikTokOfflineStore {
         }
         folder(context).listFiles()?.forEach { file ->
             if (!behalten.contains(file.name)) {
-                runCatching { file.delete() }
-                Log.i(TAG, "Verwaiste Datei entfernt ${file.name}")
+                if (deleteBestEffort(file, "Verwaiste Datei nicht löschbar")) {
+                    Log.i(TAG, "Verwaiste Datei entfernt ${file.name}")
+                }
             }
         }
         return korrigiert.sortedByDescending { it.addedAt }
     }
+
+    private fun deleteBestEffort(file: File, operation: String): Boolean =
+        try {
+            if (!file.delete() && file.exists()) {
+                Log.w(TAG, "$operation: ${file.name}")
+                false
+            } else {
+                true
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            Log.w(TAG, "$operation ${file.name}: ${error.message}")
+            false
+        }
 
     private fun sanitize(raw: String): String {
         val out = StringBuilder(raw.length)

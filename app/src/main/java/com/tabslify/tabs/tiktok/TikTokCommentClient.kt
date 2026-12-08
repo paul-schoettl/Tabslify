@@ -5,7 +5,6 @@ import com.tabslify.core.logging.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -53,7 +52,7 @@ object TikTokCommentClient {
         fields["device_platform"] = "android"
         val query = fields.entries
             .sortedBy { it.key }
-            .joinToString("&") { (k, v) -> "$k=" + URLEncoder.encode(v, "UTF-8") }
+            .joinToString("&") { [k, v] -> "$k=" + URLEncoder.encode(v, "UTF-8") }
         val unix = System.currentTimeMillis() / 1000L
         val header = runCatching {
             TikTokSignatur.signiere(
@@ -124,7 +123,11 @@ object TikTokCommentClient {
             Log.w(TAG, "Kommentare fehlgeschlagen: ${error.message}")
             emptyList()
         } finally {
-            runCatching { verbindung?.disconnect() }
+            try {
+                verbindung?.disconnect()
+            } catch (error: Exception) {
+                Log.w(TAG, "Kommentar-Verbindung nicht trennbar: ${error.message}")
+            }
         }
     }
 

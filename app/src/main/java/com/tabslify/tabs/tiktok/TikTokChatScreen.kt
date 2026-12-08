@@ -29,7 +29,6 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -55,13 +54,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
-import com.tabslify.core.ui.Border
 import com.tabslify.core.ui.ErrorRed
 import com.tabslify.core.ui.TextPrimary
 import com.tabslify.core.ui.TextSecondary
@@ -70,19 +67,12 @@ import com.tabslify.tabs.tiktok.ui.TikTokAvatar
 import com.tabslify.tabs.tiktok.ui.TikTokStreakChip
 import com.tabslify.tabs.tiktok.ui.TikTokTokens
 import com.tabslify.tabs.tiktok.ui.TikTokTopBar
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 private const val PREFETCH_MESSAGES = 8
-private const val RECALL_WINDOW_MS = 60L * 60L * 1000L
 private const val DRAFT_PREFS = "tiktok_drafts"
 private const val GROUP_WINDOW_MS = 5L * 60L * 1000L
-
-private val REACTION_EMOJI = listOf(
-    "❤️", "👍", "👎", "😂", "🥰", "🤔", "😮", "😢",
-    "😭", "😡", "🙏", "🎉", "🔥", "✌️", "🤗", "🕶️", "🥳", "❣️", "☺️", "🤪"
-)
 
 @Composable
 fun TikTokChatScreen(
@@ -90,6 +80,7 @@ fun TikTokChatScreen(
     messages: List<TikTokMessage>,
     hasMore: Boolean,
     isLoading: Boolean,
+    peerReadIndexUs: Long,
     onLoadMore: () -> Unit,
     onBack: () -> Unit,
     onSent: () -> Unit,
@@ -131,7 +122,7 @@ fun TikTokChatScreen(
         replyTarget = null
         scope.launch {
             runCatching {
-                TikTokDmClient.send(context, conversation.convId, conversation.peerId, text)
+                TikTokDmClient.send(context, conversation.convId, text)
             }.onSuccess {
                 sendError = null
                 pendingText = null
@@ -148,6 +139,12 @@ fun TikTokChatScreen(
     }
 
     val ordered = remember(messages) { messages.sortedBy { it.timestamp }.reversed() }
+    val lastSeenOwnId = remember(ordered, peerReadIndexUs) {
+        if (peerReadIndexUs <= 0L) ""
+        else ordered
+            .firstOrNull { it.isOwn && it.timestampUs > 0L && it.timestampUs <= peerReadIndexUs }
+            ?.id.orEmpty()
+    }
     val firstUnreadId = remember(conversation.convId, ordered.size, conversation.unread) {
         if (conversation.unread <= 0) "" else ordered.getOrNull(conversation.unread - 1)?.id.orEmpty()
     }
@@ -194,6 +191,7 @@ fun TikTokChatScreen(
                     TikTokStreakChip(
                         value = conversation.streak.value,
                         active = conversation.streak.active,
+                        grey = conversation.streak.grey,
                         restorable = conversation.streak.restorable
                     )
                     IconButton(onClick = onOpenProfile) {
@@ -245,6 +243,7 @@ fun TikTokChatScreen(
                         message = message,
                         isFirstOfGroup = !sameSenderAsOlder,
                         isLastOfGroup = !sameSenderAsNewer,
+                        showSeen = message.id.isNotEmpty() && message.id == lastSeenOwnId,
                         onOpenMedia = onOpenMedia,
                         onAction = { target -> actionTarget = target }
                     )
@@ -381,48 +380,64 @@ fun TikTokChatScreen(
                     }
                 },
                 onOffline = {
-                    val request = buildOfflineRequest(message)
-                    if (request != null) {
-                        actionTarget = null
+                    actionTarget = null
+                    actionError = null
+                    scope.launch {
+                        val request = buildOfflineRequest(context, message)
+                        if (request == null) {
+                            actionError = "Kein Video in dieser Nachricht"
+                            actionTarget = message
+                            return@launch
+                        }
                         if (!com.tabslify.widget.HandyLampClient.isCellularOnly(context)) {
-                            scope.launch {
-                                runCatching {
-                                    TikTokOfflineDownloader.enqueue(context, request)
-                                }.onSuccess {
-                                    com.tabslify.core.objects.toast(
-                                        context,
+                            try {
+                                val result = TikTokOfflineDownloader.enqueue(context, request)
+                                com.tabslify.core.objects.toast(
+                                    context,
+                                    if (result == "in Warteschlange") {
                                         "Video kommt in die Offline-Bibliothek"
-                                    )
-                                }
+                                    } else {
+                                        result
+                                    }
+                                )
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                com.tabslify.core.objects.toast(
+                                    context,
+                                    e.localizedMessage ?: "Download fehlgeschlagen"
+                                )
                             }
                         } else {
                             offlineRequest = request
                             offlineSize = 0L
-                            scope.launch {
-                                offlineSize = runCatching {
-                                    TikTokOfflineDownloader.sizeBytes(context, request.urls.first())
-                                }.getOrDefault(0L)
-                            }
+                            offlineSize = runCatching {
+                                TikTokOfflineDownloader.sizeBytes(context, request.urls.first())
+                            }.getOrDefault(0L)
                         }
-                    } else {
-                        actionError = "Kein Video in dieser Nachricht"
                     }
                 },
                 onOfflineLater = {
-                    val request = buildOfflineRequest(message)
-                    if (request != null) {
-                        actionTarget = null
-                        scope.launch {
-                            runCatching { TikTokOfflineStore.register(context, request) }
-                                .onSuccess {
-                                    com.tabslify.core.objects.toast(
-                                        context,
-                                        "Wird im WLAN automatic geladen"
-                                    )
-                                }
+                    actionTarget = null
+                    actionError = null
+                    scope.launch {
+                        val request = buildOfflineRequest(context, message)
+                        if (request == null) {
+                            actionError = "Kein Video in dieser Nachricht"
+                            actionTarget = message
+                            return@launch
                         }
-                    } else {
-                        actionError = "Kein Video in dieser Nachricht"
+                        runCatching { TikTokOfflineStore.register(context, request) }
+                            .onSuccess {
+                                com.tabslify.core.objects.toast(
+                                    context,
+                                    "Wird im WLAN automatisch geladen"
+                                )
+                            }
+                            .onFailure {
+                                actionError = it.message ?: "Vormerken fehlgeschlagen"
+                                actionTarget = message
+                            }
                     }
                 }
             )
@@ -440,7 +455,24 @@ fun TikTokChatScreen(
                 onConfirm = {
                     offlineRequest = null
                     scope.launch {
-                        runCatching { TikTokOfflineDownloader.enqueue(context, request) }
+                        try {
+                            val result = TikTokOfflineDownloader.enqueue(context, request)
+                            com.tabslify.core.objects.toast(
+                                context,
+                                if (result == "in Warteschlange") {
+                                    "Video kommt in die Offline-Bibliothek"
+                                } else {
+                                    result
+                                }
+                            )
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            com.tabslify.core.objects.toast(
+                                context,
+                                e.localizedMessage ?: "Download fehlgeschlagen"
+                            )
+                        }
                     }
                 },
                 onDismiss = { offlineRequest = null }
@@ -627,6 +659,7 @@ private fun MessageBubble(
     message: TikTokMessage,
     isFirstOfGroup: Boolean,
     isLastOfGroup: Boolean,
+    showSeen: Boolean,
     onOpenMedia: (TikTokMessage) -> Unit,
     onAction: ((TikTokMessage) -> Unit)?
 ) {
@@ -667,7 +700,7 @@ private fun MessageBubble(
                             .fillMaxWidth()
                             .padding(bottom = 6.dp)
                             .clip(RoundedCornerShape(6.dp))
-                            .background(textColor.copy(alpha = TikTokTokens.ReplyQuoteAlpha))
+                            .background(textColor.copy(alpha = TikTokTokens.REPLY_QUOTE_ALPHA))
                             .padding(horizontal = 8.dp, vertical = 5.dp)
                     ) {
                         Text(
@@ -703,7 +736,7 @@ private fun MessageBubble(
                             style = MaterialTheme.typography.bodyMedium
                         )
                     }
-                } else if (message.mediaUrl.isNotEmpty()) {
+                } else if (message.mediaUrl.isNotEmpty() || message.mediaKind == "video") {
                     val sticker = message.mediaKind == "sticker"
                     val video = message.mediaKind == "video"
                     val mediaSize = when {
@@ -716,17 +749,20 @@ private fun MessageBubble(
                             .fillMaxWidth()
                             .then(mediaSize)
                             .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0x33000000))
                             .clickable { onOpenMedia(message) }
                     ) {
-                        TikTokMedia(
-                            message = message,
-                            contentScale = if (sticker) androidx.compose.ui.layout.ContentScale.Fit
-                            else androidx.compose.ui.layout.ContentScale.Crop,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .then(mediaSize)
-                                .clip(RoundedCornerShape(10.dp))
-                        )
+                        if (message.mediaUrl.isNotEmpty()) {
+                            TikTokMedia(
+                                message = message,
+                                contentScale = if (sticker) androidx.compose.ui.layout.ContentScale.Fit
+                                else androidx.compose.ui.layout.ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .then(mediaSize)
+                                    .clip(RoundedCornerShape(10.dp))
+                            )
+                        }
                         if (video) {
                             Box(
                                 modifier = Modifier
@@ -749,7 +785,9 @@ private fun MessageBubble(
                 }
                 val hasMedia = when (message.mediaKind) {
                     "voice" -> message.mediaStream.isNotEmpty()
-                    "video" -> message.mediaStream.isNotEmpty() || message.mediaUrl.isNotEmpty()
+                    "video" -> message.mediaStream.isNotEmpty() ||
+                        message.mediaUrl.isNotEmpty() || message.mediaVid.isNotEmpty()
+
                     else -> message.mediaUrl.isNotEmpty()
                 }
                 val isPlaceholderOnly = hasMedia && (
@@ -794,7 +832,7 @@ private fun MessageBubble(
                 if (message.timestamp > 0L && isLastOfGroup) {
                     Text(
                         text = formatTime(message.timestamp),
-                        color = textColor.copy(alpha = TikTokTokens.TimestampAlpha),
+                        color = textColor.copy(alpha = TikTokTokens.TIMESTAMP_ALPHA),
                         style = MaterialTheme.typography.labelSmall
                     )
                 }
@@ -806,6 +844,14 @@ private fun MessageBubble(
                         message.myReaction.takeIf { it.isNotEmpty() },
                         message.peerReaction.takeIf { it.isNotEmpty() }
                     ).ifEmpty { message.reactions }
+                )
+            }
+            if (showSeen && isLastOfGroup) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = "Gelesen",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextTertiary
                 )
             }
         }
@@ -831,18 +877,32 @@ private fun ReactionChips(reactions: List<String>) {
     }
 }
 
-private fun buildOfflineRequest(message: TikTokMessage): OfflineAntrag? {
-    if (message.mediaKind != "video" || message.mediaStream.isEmpty()) return null
+private suspend fun buildOfflineRequest(
+    context: android.content.Context,
+    message: TikTokMessage
+): OfflineAntrag? {
+    if (message.mediaKind != "video") return null
+    val urls = if (message.mediaStream.isNotEmpty()) {
+        listOf(message.mediaStream)
+    } else if (message.mediaVid.isNotEmpty()) {
+        runCatching { TikTokFeedApi.videoById(context, message.mediaVid) }
+            .getOrNull()
+            ?.urls
+            .orEmpty()
+    } else {
+        emptyList()
+    }
+    if (urls.isEmpty()) return null
     val id = "chat_" +
-        message.mediaStream.hashCode().toUInt().toString(16) +
-        "_" + message.mediaStream.length
+        urls.first().hashCode().toUInt().toString(16) +
+        "_" + urls.first().length
     return OfflineAntrag(
         videoId = id,
         title = message.text.take(60).ifEmpty { "Chat-Video" },
         author = if (message.isOwn) "Ich" else message.senderId,
         coverUrl = message.mediaUrl,
         durationMs = message.mediaDuration,
-        urls = listOf(message.mediaStream)
+        urls = urls
     )
 }
 
