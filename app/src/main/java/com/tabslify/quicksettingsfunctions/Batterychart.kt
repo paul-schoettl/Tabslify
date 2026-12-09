@@ -217,7 +217,7 @@ object BatteryDataRepository {
         runCatching {
             if (!BatteryFeature.ENABLED) return@withContext false
             if (!prvt()) return@withContext false
-            if (!Config.hasAuthSession()) {
+            if (!Config.ensureAuthSession()) {
                 Log.e("BatterySync", "Überspringe Cloud-Sync, keine Auth-Session")
                 return@withContext false
             }
@@ -287,7 +287,7 @@ object BatteryDataRepository {
         withContext(Dispatchers.IO) {
             runCatching {
                 if (!prvt()) return@withContext emptyList()
-                if (!Config.hasAuthSession()) return@withContext emptyList()
+                if (!Config.ensureAuthSession()) return@withContext emptyList()
                 val row = client.from("Tabslify").select().decodeSingle<JsonObject>()
                 val str =
                     row["battery_samples"]?.jsonPrimitive?.content ?: return@withContext emptyList()

@@ -24,6 +24,7 @@ import com.tabslify.R
 import com.tabslify.core.functions.ExactAlarms
 import com.tabslify.core.functions.canNotify
 import com.tabslify.core.functions.getAppCheckToken
+import com.tabslify.core.functions.isTokenExpiredFailure
 import com.tabslify.core.logging.Log
 import com.tabslify.core.ui.MenuItem
 import com.tabslify.core.ui.getDeviceName
@@ -39,8 +40,11 @@ import io.github.jan.supabase.storage.Storage
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.websocket.WebSockets
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
@@ -51,6 +55,7 @@ import javax.crypto.SecretKey
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
+import kotlin.time.Clock
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
@@ -441,12 +446,17 @@ object Config {
         return null
     }
 
-    fun hasAuthSession(): Boolean = client.auth.currentSessionOrNull() != null
+    fun hasAuthSession(): Boolean {
+        val session = client.auth.currentSessionOrNull() ?: return false
+        return session.expiresAt > Clock.System.now()
+    }
 
     suspend fun ensureAuthSession(timeoutMs: Long = 8_000L): Boolean {
         if (hasAuthSession()) return true
         val loaded = try {
             client.auth.loadFromStorage(autoRefresh = true)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.e("Config", "Session reload failed: ${e.message}")
             return false
@@ -460,23 +470,42 @@ object Config {
         return hasAuthSession()
     }
 
+    private val authRefreshMutex = Mutex()
+
+    @Volatile
+    private var authRefreshVersion = 0L
+
+    @Volatile
+    private var authRefreshError: Exception? = null
+
+    private suspend fun refreshAuthSession(failedVersion: Long) {
+        val error = authRefreshMutex.withLock {
+            if (authRefreshVersion != failedVersion) return@withLock authRefreshError
+            try {
+                client.auth.refreshCurrentSession()
+                authRefreshError = null
+            } catch (e: CancellationException) {
+                authRefreshError = null
+                throw e
+            } catch (e: Exception) {
+                Log.e("Config", "Refresh failed", e)
+                authRefreshError = e
+            } finally {
+                authRefreshVersion++
+            }
+            authRefreshError
+        }
+        if (error != null) throw error
+    }
+
     suspend fun <T> safeCall(block: suspend () -> T): T {
+        val version = authRefreshVersion
         return try {
             block()
         } catch (e: Exception) {
-            if (e.message?.contains("JWT expired", ignoreCase = true) == true) {
-                try {
-                    val refreshToken = client.auth.currentSessionOrNull()?.refreshToken
-                        ?: throw IllegalStateException("No refresh token available")
-                    client.auth.refreshSession(refreshToken)
-                    block()
-                } catch (refreshError: Exception) {
-                    Log.e("Config", "Refresh failed", refreshError)
-                    throw e
-                }
-            } else {
-                throw e
-            }
+            if (!isTokenExpiredFailure(e)) throw e
+            refreshAuthSession(version)
+            block()
         }
     }
 

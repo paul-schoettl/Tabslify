@@ -42,6 +42,7 @@ import com.tabslify.core.update.ApkUpdater
 import com.tabslify.inactive.ChatService
 import com.tabslify.services.QuietHoursNotificationService
 import com.tabslify.tabs.pendingApkmUri
+import com.tabslify.tabs.tiktok.TikTokPushStore
 import com.tabslify.tabs.virustotal.pendingVirusTotalReport
 import com.tabslify.widget.TabslifyMixWidget
 import io.github.jan.supabase.storage.storage
@@ -181,6 +182,7 @@ class MainActivity : FragmentActivity() {
     override fun onResume() {
         super.onResume()
         lifecycleScope.launch(Dispatchers.IO) { ApkUpdater.deleteLocalIfInstalled(this@MainActivity) }
+        lifecycleScope.launch(Dispatchers.IO) { TikTokPushStore.refreshNotificationStates(this@MainActivity) }
         if (QuietHoursNotificationService.isEnabled(this)) {
             runCatching { QuietHoursNotificationService.ensureRunning(this) }.onFailure {
                 Log.w("MainActivity", "QHNS konnte nicht gestartet werden: ${it.message}", it)

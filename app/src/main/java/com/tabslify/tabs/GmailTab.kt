@@ -72,7 +72,7 @@ import com.mikepenz.markdown.m3.markdownTypography
 import com.tabslify.R
 import com.tabslify.core.TabNavigationViewModel
 import com.tabslify.core.functions.errorInsert
-import com.tabslify.core.functions.isNetworkFailure
+import com.tabslify.core.functions.isTransientFailure
 import com.tabslify.core.objects.Config
 import com.tabslify.core.objects.cancelOrphanedEmailNotifications
 import com.tabslify.core.objects.emailNotificationId
@@ -209,7 +209,7 @@ private suspend fun requestGmailDelete(account: String, uid: String): GmailDelet
             lastError = e
             val retryable = when (e) {
                 is RestException -> e.statusCode == 429 || e.statusCode >= 500
-                else -> isNetworkFailure(e)
+                else -> isTransientFailure(e)
             }
             if (!retryable || attempt == 2) throw e
             delay((700L * (attempt + 1)).milliseconds)

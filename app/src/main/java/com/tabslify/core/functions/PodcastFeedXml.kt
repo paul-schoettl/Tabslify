@@ -314,7 +314,7 @@ suspend fun runPodcastCheck(context: Context): List<JSONObject> {
                         "podcastCheck",
                         "Feed-Abruf fehlgeschlagen: ${e.message}",
                         Instant.now().toString(),
-                        if (isNetworkFailure(e)) "WARN" else "ERROR"
+                        if (isTransientFailure(e)) "WARN" else "ERROR"
                     )
                 }
                 feedFound

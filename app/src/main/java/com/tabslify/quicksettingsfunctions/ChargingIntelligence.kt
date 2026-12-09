@@ -163,7 +163,7 @@ object ChargeSessionRepository {
                 .getString("all", null)?.let { json.decodeFromString<List<ChargingSession>>(it) }
                 ?: emptyList()
             if (local.isNotEmpty()) return@withContext local
-            if (!Config.hasAuthSession()) return@withContext emptyList()
+            if (!Config.ensureAuthSession()) return@withContext emptyList()
             val remote = client.from("Tabslify").select().decodeSingle<JsonObject>()
                 .let { it["charging_sessions"]?.jsonPrimitive?.content }
                 ?.let { json.decodeFromString<List<ChargingSession>>(it) }
@@ -184,7 +184,7 @@ object ChargeSessionRepository {
                     ).show()
                     return@runCatching
                 }
-                if (!Config.hasAuthSession()) {
+                if (!Config.ensureAuthSession()) {
                     Log.e("ChargeSync", "Überspringe Cloud-Sync, keine Auth-Session")
                     return@runCatching
                 }

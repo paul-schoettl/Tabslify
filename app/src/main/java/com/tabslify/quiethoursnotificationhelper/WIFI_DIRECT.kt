@@ -48,6 +48,7 @@ import com.tabslify.core.activities.Tabslify.Companion.coroutineExceptionHandler
 import com.tabslify.core.functions.VoiceState
 import com.tabslify.core.functions.errorInsert
 import com.tabslify.core.functions.isNetworkFailure
+import com.tabslify.core.functions.isTransientFailure
 import com.tabslify.core.functions.postVoiceTapNotification
 import com.tabslify.core.functions.replyVoice
 import com.tabslify.core.functions.showSimpleNotificationExtern
@@ -579,6 +580,10 @@ private fun PowerManager.WakeLock?.safeRelease() {
 }
 
 private fun logError(service: String, e: Exception) {
+    if (isTransientFailure(e)) {
+        Log.w(service, "Vorübergehender Fehler: ${e.message}")
+        return
+    }
     errorInsert(
         service,
         e.stackTraceToString(),
@@ -3006,7 +3011,7 @@ private suspend fun insertMobileIpToSupabase(ipAddress: String): Boolean =
                 return@withContext true
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
-                if (!isNetworkFailure(e)) {
+                if (!isTransientFailure(e)) {
                     logError("SupabaseInsert", e)
                     return@withContext false
                 }

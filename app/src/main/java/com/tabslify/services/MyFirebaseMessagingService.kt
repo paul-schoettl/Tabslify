@@ -28,11 +28,13 @@ import com.tabslify.tabs.tiktok.TIKTOK_PUSH_CHANNEL
 import com.tabslify.tabs.tiktok.TIKTOK_PUSH_CHANNEL_ID
 import com.tabslify.tabs.tiktok.TIKTOK_PUSH_GROUP
 import com.tabslify.tabs.tiktok.TIKTOK_PUSH_TAG
+import com.tabslify.tabs.tiktok.TIKTOK_PUSH_KIND_READ
 import com.tabslify.tabs.tiktok.TIKTOK_PUSH_TARGET
 import com.tabslify.tabs.tiktok.TIKTOK_PUSH_TOPIC
 import com.tabslify.tabs.tiktok.TikTokDmClient
 import com.tabslify.tabs.tiktok.TikTokPushStore
 import com.tabslify.tabs.tiktok.cancelTikTokPushNotification
+import com.tabslify.tabs.tiktok.cancelTikTokPushNotificationAndReport
 import com.tabslify.tabs.tiktok.tiktokPushNotificationId
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -135,6 +137,13 @@ class MyFirebaseMessagingService : FirebaseMessagingService() {
         val appContext = applicationContext
         val convId = data["conv_id"].orEmpty()
         if (convId.isEmpty()) return
+        if (data["kind"] == TIKTOK_PUSH_KIND_READ) {
+            Log.d("FCM", "TikTok notification cancelled, message read on another device")
+            Tabslify.serviceScope.launch {
+                cancelTikTokPushNotificationAndReport(appContext, convId)
+            }
+            return
+        }
         if (TikTokPushStore.isOwnReport(appContext, data["origin"].orEmpty())) return
         if (TikTokDmClient.openConversationId() == convId &&
             isAppInForeground()
@@ -261,6 +270,15 @@ class MyFirebaseMessagingService : FirebaseMessagingService() {
             .setAutoCancel(true)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
         tNotify(appContext, tiktokPushNotificationId(convId), builder.build(), TIKTOK_PUSH_TAG)
+        Tabslify.serviceScope.launch {
+            TikTokPushStore.registerNotification(
+                appContext,
+                convId,
+                TikTokPushStore.conversation(convId)?.peerId.orEmpty(),
+                title,
+                0L
+            )
+        }
     }
 
     private fun handleAiNotify(data: Map<String, String>) {

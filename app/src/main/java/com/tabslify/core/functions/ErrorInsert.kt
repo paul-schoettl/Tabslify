@@ -5,6 +5,7 @@ import com.tabslify.core.logging.AppLog
 import com.tabslify.core.logging.LogLevel
 import com.tabslify.core.objects.Config
 import io.github.jan.supabase.functions.functions
+import io.github.jan.supabase.auth.exception.TokenExpiredException
 import io.ktor.client.plugins.HttpRequestTimeoutException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -48,6 +49,14 @@ fun errorInsertLocal(serviceName: String, errorMessage: String, severity: String
         throwable = null
     )
 }
+
+fun isTokenExpiredFailure(e: Throwable): Boolean =
+    e is TokenExpiredException ||
+        e.message?.contains("force-refresh", ignoreCase = true) == true ||
+        e.message?.contains("JWT expired", ignoreCase = true) == true
+
+fun isTransientFailure(e: Throwable): Boolean =
+    isNetworkFailure(e) || isTokenExpiredFailure(e)
 
 fun isNetworkFailure(e: Throwable): Boolean =
     e is HttpRequestTimeoutException ||

@@ -282,7 +282,7 @@ object ApkUpdater {
 
     suspend fun deleteRemote(info: ApkUpdateInfo): Boolean = withContext(Dispatchers.IO) {
         try {
-            if (!Config.hasAuthSession()) {
+            if (!Config.ensureAuthSession()) {
                 Log.w(TAG, "Keine Auth-Session, Remote-Parts bleiben erhalten")
                 return@withContext false
             }

@@ -113,7 +113,7 @@ object PcCommands {
 
             val error = failure ?: return@launch
             lastQueuedAt.remove(command)
-            if (isNetworkFailure(error)) {
+            if (isTransientFailure(error)) {
                 Log.w("PcCommands", "$command nicht gesendet: ${error.message}")
             } else {
                 errorInsert(
