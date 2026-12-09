@@ -4,6 +4,10 @@ import android.content.Context
 import android.os.Build
 import com.tabslify.BuildConfig
 import com.tabslify.core.objects.prvt
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.time.Instant
@@ -122,7 +126,42 @@ object AppLog {
         result = result.replace(supabaseKey, "***")
         result = result.replace(coordinatePair, "<koordinaten>")
         result = result.replace(namedCoordinate) { match -> match.groupValues[1] + "=<koordinate>" }
-        return result
+        return stripUnsupported(result)
+    }
+
+    fun sanitizeElement(element: JsonElement): JsonElement = when (element) {
+        is JsonObject -> JsonObject(element.mapValues { sanitizeElement(it.value) })
+        is JsonArray -> JsonArray(element.map { sanitizeElement(it) })
+        is JsonPrimitive -> if (element.isString) {
+            JsonPrimitive(sanitize(element.content))
+        } else {
+            element
+        }
+    }
+
+    private fun stripUnsupported(text: String): String {
+        if (text.isEmpty()) return text
+        val builder = StringBuilder(text.length)
+        var index = 0
+        while (index < text.length) {
+            val char = text[index]
+            when {
+                Character.isHighSurrogate(char) -> {
+                    val next = text.getOrNull(index + 1)
+                    if (next != null && Character.isLowSurrogate(next)) {
+                        builder.append(char).append(next)
+                        index++
+                    }
+                }
+                Character.isLowSurrogate(char) -> Unit
+                char.code == 0 -> Unit
+                char.code < 0x20 && char != '\n' && char != '\r' && char != '\t' -> Unit
+                char.code == 0x7F -> Unit
+                else -> builder.append(char)
+            }
+            index++
+        }
+        return builder.toString()
     }
 
     private val LogLevel.androidPriority: Int

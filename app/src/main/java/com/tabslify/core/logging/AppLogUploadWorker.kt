@@ -14,9 +14,14 @@ import com.tabslify.core.objects.Config
 import com.tabslify.core.objects.Config.client
 import com.tabslify.core.objects.prvt
 import io.github.jan.supabase.postgrest.from
+import io.github.jan.supabase.exceptions.RestException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonArray
 import java.util.concurrent.TimeUnit
 
@@ -87,17 +92,23 @@ class AppLogUploadWorker(
                         store.delete(file)
                         break
                     }
-                    upload(batch)
-                    uploaded += batch.size
+                    uploaded += upload(batch)
                     lines = lines.drop(batch.size)
                     if (lines.isEmpty()) store.delete(file) else store.rewrite(file, lines)
                 }
             }
             if (uploaded > 0) AppLog.success("AppLogUpload", "$uploaded Zeilen hochgeladen")
             Result.success()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             AppLog.w(TAG, "Upload fehlgeschlagen: ${e.message}", e)
-            if (runAttemptCount >= MAX_ATTEMPTS) Result.failure() else Result.retry()
+            if (runAttemptCount >= MAX_ATTEMPTS) {
+                schedule(applicationContext)
+                Result.success()
+            } else {
+                Result.retry()
+            }
         }
     }
 
@@ -113,14 +124,52 @@ class AppLogUploadWorker(
         return batch
     }
 
-    private suspend fun upload(lines: List<String>) {
-        val payload = buildJsonArray {
-            for (line in lines) {
-                val element = runCatching { Json.parseToJsonElement(line) }.getOrNull() ?: continue
-                add(element)
+    private suspend fun upload(lines: List<String>): Int {
+        val elements = lines.mapNotNull { line ->
+            runCatching { AppLog.sanitizeElement(Json.parseToJsonElement(line)) }.getOrNull()
+        }
+        if (elements.isEmpty()) return 0
+        val payload = buildJsonArray { elements.forEach { add(it) } }
+        return try {
+            send(payload)
+            elements.size
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            sendIndividually(elements, e)
+        }
+    }
+
+    private suspend fun sendIndividually(elements: List<JsonElement>, batchError: Exception): Int {
+        var uploaded = 0
+        var lastError: Exception? = null
+        for (element in elements) {
+            try {
+                send(buildJsonArray { add(element) })
+                uploaded++
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (isPermanentRejection(e)) {
+                    lastError = e
+                } else {
+                    throw e
+                }
             }
         }
-        if (payload.isEmpty()) return
+        if (uploaded == 0) throw lastError ?: batchError
+        if (uploaded < elements.size) {
+            AppLog.w(TAG, "${elements.size - uploaded} Zeile(n) vom Server abgelehnt und verworfen")
+        }
+        return uploaded
+    }
+
+    private fun isPermanentRejection(e: Exception): Boolean {
+        val status = (e as? RestException)?.statusCode ?: return false
+        return status in 400..499 && status != 408 && status != 425 && status != 429
+    }
+
+    private suspend fun send(payload: JsonArray) {
         Config.safeCall {
             client.from(TABLE).upsert(payload) {
                 onConflict = "client_id"
