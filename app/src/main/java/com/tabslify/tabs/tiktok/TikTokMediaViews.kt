@@ -55,9 +55,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -81,7 +83,8 @@ import kotlin.time.Duration.Companion.milliseconds
 fun TikTokVideoPlayer(
     urls: List<String>,
     modifier: Modifier = Modifier,
-    startMuted: Boolean = false
+    startMuted: Boolean = false,
+    autoPlay: Boolean = false
 ) {
     val context = LocalContext.current
     val cookie = remember(urls) { TikTokCookieRepository.cachedCookie(context) }
@@ -100,15 +103,25 @@ fun TikTokVideoPlayer(
             )
         ExoPlayer.Builder(context)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource))
+            .setLoadControl(
+                DefaultLoadControl.Builder()
+                    .setBufferDurationsMs(
+                        15_000,
+                        50_000,
+                        1_000,
+                        1_500
+                    )
+                    .build()
+            )
             .build()
             .apply {
                 repeatMode = Player.REPEAT_MODE_ONE
-                playWhenReady = false
+                playWhenReady = autoPlay
             }
     }
     DisposableEffect(exo) {
         val horcher = object : Player.Listener {
-            override fun onPlayerError(playbackError: androidx.media3.common.PlaybackException) {
+            override fun onPlayerError(playbackError: PlaybackException) {
                 Log.w(
                     TAG_MEDIA,
                     "Video-Variante ${index + 1}/${urls.size} fehlgeschlagen: " +
@@ -128,6 +141,7 @@ fun TikTokVideoPlayer(
         failed = false
         exo.setMediaItem(MediaItem.fromUri(current))
         exo.prepare()
+        exo.playWhenReady = autoPlay
     }
     LaunchedEffect(exo, isMuted) {
         exo.volume = if (isMuted) 0f else 1f
@@ -171,15 +185,12 @@ fun TikTokVideoPlayer(
     }
 }
 
-/**
- * Spielt ein Video aus einem Chat. Geteilte Videos (Share-Karten) liefern nur Titelbild und
- * Aweme-ID – der Stream wird dann über den Detail-Endpunkt nachgeladen.
- */
 @Composable
 fun TikTokVideoMessage(
     message: TikTokMessage,
     modifier: Modifier = Modifier,
-    startMuted: Boolean = false
+    startMuted: Boolean = false,
+    autoPlay: Boolean = false
 ) {
     val context = LocalContext.current
     var urls by remember(message.id) {
@@ -188,27 +199,24 @@ fun TikTokVideoMessage(
         )
     }
     var resolving by remember(message.id) {
-        mutableStateOf(
-            message.mediaStream.isEmpty() && message.mediaVid.isNotEmpty()
-        )
+        mutableStateOf(message.mediaStream.isEmpty() && message.mediaVid.isNotEmpty())
     }
-    var failed by remember(message.id) { mutableStateOf(false) }
     LaunchedEffect(message.id, message.mediaVid) {
         if (urls.isNotEmpty() || message.mediaVid.isEmpty()) return@LaunchedEffect
         resolving = true
         val gefunden = runCatching { TikTokFeedApi.videoById(context, message.mediaVid) }
-            .onFailure { Log.w(TAG_MEDIA, "Video ${message.mediaVid} nicht auflösbar: ${it.message}") }
             .getOrNull()
             ?.urls
             .orEmpty()
-        if (gefunden.isNotEmpty()) urls = gefunden else failed = true
+        urls = gefunden
         resolving = false
     }
     when {
         urls.isNotEmpty() -> TikTokVideoPlayer(
             urls = urls,
             modifier = modifier,
-            startMuted = startMuted
+            startMuted = startMuted,
+            autoPlay = autoPlay
         )
 
         resolving -> Box(modifier = modifier, contentAlignment = Alignment.Center) {
@@ -222,7 +230,6 @@ fun TikTokVideoMessage(
             modifier = modifier
         )
     }
-    if (failed) Log.w(TAG_MEDIA, "Video ${message.id}: kein Stream erhältlich")
 }
 
 @Composable
@@ -464,6 +471,7 @@ fun MediaViewer(
                 if (isCurrent) {
                     TikTokVideoMessage(
                         message = message,
+                        autoPlay = true,
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(6.dp)
@@ -648,13 +656,19 @@ private fun extensionOf(file: File): String = when (mimeOf(file)) {
 fun TikTokMedia(
     message: TikTokMessage,
     contentScale: ContentScale,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    failureLabel: String? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var cookieVersion by remember(message.mediaUrl) { mutableIntStateOf(0) }
     var retried by remember(message.mediaUrl) { mutableStateOf(false) }
-    var localFile by remember(message.mediaUrl, message.id) { mutableStateOf<File?>(null) }
+    var failed by remember(message.id) { mutableStateOf(false) }
+    var localFile by remember(message.id) {
+        mutableStateOf(
+            TikTokImageStore.path(context, message.id).takeIf { it.isNotEmpty() }?.let { File(it) }
+        )
+    }
     val cookie = remember(message.mediaUrl, cookieVersion) {
         TikTokCookieRepository.cachedCookie(context)
     }
@@ -670,6 +684,7 @@ fun TikTokMedia(
             localFile = File(existing)
             return@LaunchedEffect
         }
+        if (message.mediaUrl.isEmpty()) return@LaunchedEffect
         val loaded = TikTokImageStore.load(
             context = context,
             messageId = message.id,
@@ -681,42 +696,58 @@ fun TikTokMedia(
             localFile = File(loaded)
         }
     }
-    val builder = ImageRequest.Builder(context)
-        .data(localFile ?: message.mediaUrl)
-        .listener(object : ImageRequest.Listener {
-            override fun onSuccess(request: ImageRequest, result: SuccessResult) {
-                Log.d(TAG_MEDIA, "image loaded id=${message.id} source=${result.dataSource}")
-            }
+    val request = remember(localFile, message.id, message.mediaUrl, cookie) {
+        val builder = ImageRequest.Builder(context)
+            .data(localFile ?: message.mediaUrl)
+            .listener(object : ImageRequest.Listener {
+                override fun onSuccess(request: ImageRequest, result: SuccessResult) {
+                    Log.d(TAG_MEDIA, "image loaded id=${message.id} source=${result.dataSource}")
+                    failed = false
+                }
 
-            override fun onError(request: ImageRequest, result: ErrorResult) {
-                Log.d(TAG_MEDIA, "image ERROR id=${message.id} ${result.throwable}")
-                if (!retried && message.mediaKey.isEmpty() &&
-                    message.mediaUrl.contains("tiktok", ignoreCase = true)
-                ) {
-                    retried = true
-                    scope.launch {
-                        try {
-                            TikTokCookieRepository.refresh(context)
-                        } catch (error: CancellationException) {
-                            throw error
-                        } catch (error: Exception) {
-                            Log.w(TAG_MEDIA, "Cookie-Aktualisierung fehlgeschlagen: ${error.message}")
+                override fun onError(request: ImageRequest, result: ErrorResult) {
+                    Log.d(TAG_MEDIA, "image ERROR id=${message.id} ${result.throwable}")
+                    if (!retried && message.mediaKey.isEmpty() &&
+                        message.mediaUrl.contains("tiktok", ignoreCase = true)
+                    ) {
+                        retried = true
+                        scope.launch {
+                            try {
+                                TikTokCookieRepository.refresh(context)
+                            } catch (error: CancellationException) {
+                                throw error
+                            } catch (error: Exception) {
+                                Log.w(TAG_MEDIA, "Cookie-Aktualisierung fehlgeschlagen: ${error.message}")
+                            }
+                            cookieVersion++
                         }
-                        cookieVersion++
+                    } else {
+                        failed = true
                     }
                 }
-            }
-        })
-    if (localFile == null && message.mediaUrl.contains("tiktok", ignoreCase = true)) {
-        builder.addHeader("Cookie", cookie)
-        builder.addHeader("Referer", "https://www.tiktok.com/")
+            })
+        if (localFile == null && message.mediaUrl.contains("tiktok", ignoreCase = true)) {
+            builder.addHeader("Cookie", cookie)
+            builder.addHeader("Referer", "https://www.tiktok.com/")
+        }
+        builder.build()
     }
-    AsyncImage(
-        model = builder.build(),
-        contentDescription = null,
-        contentScale = contentScale,
-        modifier = modifier
-    )
+    if (failed && failureLabel != null) {
+        Box(modifier = modifier, contentAlignment = Alignment.Center) {
+            Text(
+                text = failureLabel,
+                color = Color.White,
+                style = MaterialTheme.typography.bodyMedium
+            )
+        }
+    } else {
+        AsyncImage(
+            model = request,
+            contentDescription = null,
+            contentScale = contentScale,
+            modifier = modifier
+        )
+    }
 }
 
 internal fun hostOf(url: String): String = url.substringAfter("://").substringBefore('/')
