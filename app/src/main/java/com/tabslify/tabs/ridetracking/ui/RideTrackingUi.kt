@@ -75,6 +75,7 @@ import androidx.core.content.FileProvider
 import androidx.core.net.toUri
 import coil.compose.AsyncImage
 import com.tabslify.R
+import com.tabslify.core.functions.launchSafely
 import com.tabslify.core.logging.AppLog
 import com.tabslify.core.ui.Accent
 import com.tabslify.core.ui.AlertDialogTabslify
@@ -188,11 +189,13 @@ fun RideTrackingCard(
             confirmText = stringResource(R.string.ride_tracking_permission_settings),
             onConfirm = {
                 showPermissionDialog = false
-                context.startActivity(
+                launchSafely(
+                    context,
                     Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
                         data = Uri.fromParts("package", context.packageName, null)
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    }
+                    },
+                    "RideTrackingUi"
                 )
             }
         )
