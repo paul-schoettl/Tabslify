@@ -117,7 +117,7 @@ class ExploreGeofenceReceiver : BroadcastReceiver() {
                 errorInsertLocal(
                     "ExploreTracker",
                     "GeofenceReceiver - ENTER",
-                    "LOG"
+                    "DEBUG"
                 )
                 ExploreLocationTracker.onGeofenceEnter(context)
             }
@@ -126,7 +126,7 @@ class ExploreGeofenceReceiver : BroadcastReceiver() {
                 errorInsertLocal(
                     "ExploreTracker",
                     "GeofenceReceiver - EXIT",
-                    "LOG"
+                    "DEBUG"
                 )
                 ExploreLocationTracker.onGeofenceExit(context)
             }
@@ -825,7 +825,7 @@ object ExploreLocationTracker {
                 errorInsertLocal(
                     "ExploreTracker",
                     "Geofence registriert (radius=%.0f)".format(GEOFENCE_RADIUS),
-                    "LOG"
+                    "DEBUG"
                 )
             }
             .addOnFailureListener { e ->
