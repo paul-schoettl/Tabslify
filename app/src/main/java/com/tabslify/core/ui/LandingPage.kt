@@ -163,6 +163,7 @@ import com.tabslify.BuildConfig
 import com.tabslify.R
 import com.tabslify.core.functions.ExactAlarms
 import com.tabslify.core.functions.canNotify
+import com.tabslify.core.functions.launchSafely
 import com.tabslify.core.logging.AppLog
 import com.tabslify.core.objects.BackupEntry
 import com.tabslify.core.objects.BackupOutcome
@@ -172,6 +173,7 @@ import com.tabslify.core.objects.Config.realDevice
 import com.tabslify.core.objects.HomeLocation
 import com.tabslify.core.objects.PasswordStorage
 import com.tabslify.core.objects.PrefsBackup
+import com.tabslify.core.objects.nrelease
 import com.tabslify.core.objects.prvt
 import com.tabslify.core.objects.toast
 import com.tabslify.privatetabslifyapp.isOnline
@@ -1397,6 +1399,16 @@ private enum class PermissionAccess { RUNTIME, SPECIAL, AUTOMATIC, UNAVAILABLE }
 
 private const val NOTIFICATION_LISTENER_PERMISSION = "NOTIFICATION_LISTENER"
 
+private val privateOnlyPermissions = setOf(
+    "android.permission.ACCESS_SUPERUSER"
+)
+
+private fun variantAllowsPermission(permission: String): Boolean = when {
+    permission in privateOnlyPermissions -> prvt()
+    permission == Manifest.permission.MANAGE_EXTERNAL_STORAGE -> prvt() || nrelease()
+    else -> true
+}
+
 private val specialAccessPermissions = setOf(
     Manifest.permission.SYSTEM_ALERT_WINDOW,
     Manifest.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
@@ -1953,8 +1965,9 @@ fun PermissionInfoScreen(onboarding: Boolean = false, onClose: (() -> Unit)? = n
         }
         val permissionEntries = remember(context) {
             val entries = manifestPermissions(context)
-                .filter { featureAllowsPermission(context, it) }
+                .filter { featureAllowsPermission(context, it) && variantAllowsPermission(it) }
                 .map { permission -> permission to permissionAccess(context, permission) }
+                .filter { (_, access) -> access != PermissionAccess.UNAVAILABLE }
                 .toMutableList()
             if (hasNotificationListenerService(context)) {
                 entries += NOTIFICATION_LISTENER_PERMISSION to PermissionAccess.SPECIAL
@@ -2497,7 +2510,7 @@ fun SettingsFrame(
                     putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
                 }
 
-            context.startActivity(intent)
+            launchSafely(context, intent, "LandingPage")
             directedToSettings = true
             intendedToEnableQhns = true
         }
