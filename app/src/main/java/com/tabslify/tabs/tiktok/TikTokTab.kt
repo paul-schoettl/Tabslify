@@ -153,6 +153,11 @@ fun TikTokTabContent(svm: SharedViewModel = viewModel()) {
     fun backToInbox() {
         TikTokDmClient.setOpenConversation("")
         route = TikTokRoute.Inbox
+        scope.launch {
+            tiktokTabBestEffort("Chat-Liste aktualisieren") {
+                TikTokDmClient.load(context)
+            }
+        }
     }
 
     BackHandler(enabled = route !is TikTokRoute.Inbox) {
@@ -224,7 +229,11 @@ fun TikTokTabContent(svm: SharedViewModel = viewModel()) {
                                 onSent = {
                                     scope.launch {
                                         tiktokTabBestEffort("Konversation aktualisieren") {
-                                            TikTokDmClient.openConversation(context, convId)
+                                            TikTokDmClient.openConversation(
+                                                context,
+                                                convId,
+                                                mergeOnly = true
+                                            )
                                         }
                                     }
                                 },
