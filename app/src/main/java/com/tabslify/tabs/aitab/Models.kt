@@ -1,5 +1,8 @@
 package com.tabslify.tabs.aitab
 
+import com.tabslify.quiethoursnotificationhelper.NVIDIA_DEFAULT_MODEL
+import com.tabslify.quiethoursnotificationhelper.NVIDIA_VISION_MODEL
+
 data class Model(
     val realname: String,
     val vision: Boolean = false,
@@ -18,9 +21,9 @@ val geminiModels = listOf(
 )
 
 val nvidiaModels = listOf(
-    Model("openai/gpt-oss-20b", weight = 1),
-    Model("z-ai/glm-5-3", weight = 5),
-    Model("meta/llama-3.2-11b-vision-instruct", vision = true, weight = 2),
+    Model(NVIDIA_DEFAULT_MODEL, weight = 1),
+    Model("z-ai/glm-5.3-flash", weight = 5),
+    Model(NVIDIA_VISION_MODEL, vision = true, weight = 2),
     Model("nvidia/nemotron-3-nano-omni-30b-a3b-reasoning", vision = true, weight = 2)
 )
 
