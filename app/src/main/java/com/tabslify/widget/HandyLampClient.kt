@@ -300,8 +300,8 @@ object HandyLampClient {
 
     suspend fun refreshBestEffort(context: Context): Boolean? {
         applyAuth(context)
-        val network = lanNetwork(context)
-        if (network != null || localIpv4() != null) {
+        val network = lanNetwork(context, waitMs = 0L)
+        if ((network != null || localIpv4() != null) && lanAttemptAllowed(context)) {
             for (host in priorityHosts(context)) {
                 val state = getState(host, network)
                 if (state != null) {
@@ -313,7 +313,7 @@ object HandyLampClient {
             }
             val prefix = localIpv4()?.substringBeforeLast('.')
             if (prefix != null) {
-                val hit = scanSubnet(prefix, network)
+                val hit = findHost(prefix, network)
                 if (hit != null) {
                     val state = getState(hit, network)
                     if (state != null) {
@@ -337,8 +337,8 @@ object HandyLampClient {
 
     suspend fun refreshHosesBestEffort(context: Context): HoseState {
         applyAuth(context)
-        val network = lanNetwork(context)
-        if (network != null || localIpv4() != null) {
+        val network = lanNetwork(context, waitMs = 0L)
+        if ((network != null || localIpv4() != null) && lanAttemptAllowed(context)) {
             for (host in priorityHosts(context)) {
                 val state = getHoseState(host, network)
                 if (state != null && state != HoseState.UNKNOWN) {
@@ -350,7 +350,7 @@ object HandyLampClient {
             }
             val prefix = localIpv4()?.substringBeforeLast('.')
             if (prefix != null) {
-                val hit = scanSubnet(prefix, network)
+                val hit = findHost(prefix, network)
                 if (hit != null) {
                     val state = getHoseState(hit, network)
                     if (state != null && state != HoseState.UNKNOWN) {
@@ -372,8 +372,8 @@ object HandyLampClient {
 
     suspend fun refreshShuttersBestEffort(context: Context): ShutterSnap? {
         applyAuth(context)
-        val network = lanNetwork(context)
-        if (network != null || localIpv4() != null) {
+        val network = lanNetwork(context, waitMs = 0L)
+        if ((network != null || localIpv4() != null) && lanAttemptAllowed(context)) {
             for (host in priorityHosts(context)) {
                 val snap = getShutterSnap(host, network)
                 if (snap != null) {
@@ -384,7 +384,7 @@ object HandyLampClient {
             }
             val prefix = localIpv4()?.substringBeforeLast('.')
             if (prefix != null) {
-                val hit = scanSubnet(prefix, network)
+                val hit = findHost(prefix, network)
                 if (hit != null) {
                     val snap = getShutterSnap(hit, network)
                     if (snap != null) {
@@ -413,8 +413,8 @@ object HandyLampClient {
         applyAuth(context)
         val target = if (move == ShutterMove.UP) 0 else 100
         val endpoint = if (move == ShutterMove.UP) SHUTTER_OPEN_ENDPOINT else SHUTTER_CLOSE_ENDPOINT
-        val network = lanNetwork(context)
-        if (network != null || localIpv4() != null) {
+        val network = lanNetwork(context, waitMs = 0L)
+        if ((network != null || localIpv4() != null) && lanAttemptAllowed(context)) {
             for (host in priorityHosts(context)) {
                 val snap = postShutterMove(host, endpoint, network)
                 if (snap != null) {
@@ -425,7 +425,7 @@ object HandyLampClient {
             }
             val prefix = localIpv4()?.substringBeforeLast('.')
             if (prefix != null) {
-                val hit = scanSubnet(prefix, network)
+                val hit = findHost(prefix, network)
                 if (hit != null) {
                     val snap = postShutterMove(hit, endpoint, network)
                     if (snap != null) {
@@ -435,7 +435,7 @@ object HandyLampClient {
                     }
                 }
             }
-            Log.w(TAG, "Rollladen-LAN fehlgeschlagen, nutze Supabase-Fallback")
+            Log.i(TAG, "Rollladen-LAN fehlgeschlagen, nutze Supabase-Fallback")
         } else {
             Log.i(TAG, "Rollladen-LAN uebersprungen: kein lokales Netz")
         }
@@ -479,8 +479,8 @@ object HandyLampClient {
         cooldownPrefs.edit {putLong(KEY_HOSE_TOGGLE_AT, now)}
         applyAuth(context)
         val desiredOn = cachedHoses(context) != HoseState.ON
-        val network = lanNetwork(context)
-        if (network != null || localIpv4() != null) {
+        val network = lanNetwork(context, waitMs = 0L)
+        if ((network != null || localIpv4() != null) && lanAttemptAllowed(context)) {
             for (host in priorityHosts(context)) {
                 val result = postSwitch(host, desiredOn, network)
                 if (result.ok) {
@@ -495,7 +495,7 @@ object HandyLampClient {
             }
             val prefix = localIpv4()?.substringBeforeLast('.')
             if (prefix != null) {
-                val hit = scanSubnet(prefix, network)
+                val hit = findHost(prefix, network)
                 if (hit != null) {
                     val result = postSwitch(hit, desiredOn, network)
                     if (result.ok) {
@@ -509,7 +509,7 @@ object HandyLampClient {
                     }
                 }
             }
-            Log.w(TAG, "Lichtschlauch-LAN fehlgeschlagen, nutze Supabase-Fallback")
+            Log.i(TAG, "Lichtschlauch-LAN fehlgeschlagen, nutze Supabase-Fallback")
         } else {
             Log.i(TAG, "Lichtschlauch-LAN uebersprungen: kein lokales Netz")
         }
@@ -522,8 +522,8 @@ object HandyLampClient {
 
     suspend fun toggleBestEffort(context: Context, source: String): Boolean {
         applyAuth(context)
-        val network = lanNetwork(context)
-        if (network != null || localIpv4() != null) {
+        val network = lanNetwork(context, waitMs = 0L)
+        if ((network != null || localIpv4() != null) && lanAttemptAllowed(context)) {
             val desired = cachedOn(context)?.let { !it }
             for (host in priorityHosts(context)) {
                 val result = postToggle(host, network = network)
@@ -537,7 +537,7 @@ object HandyLampClient {
             }
             val prefix = localIpv4()?.substringBeforeLast('.')
             if (prefix != null) {
-                val hit = scanSubnet(prefix, network)
+                val hit = findHost(prefix, network)
                 if (hit != null) {
                     val result = postToggle(hit, network = network)
                     if (result.ok) {
@@ -555,7 +555,7 @@ object HandyLampClient {
                 writeSupabaseState(readBack.on, source)
                 return true
             }
-            Log.w(TAG, "Lampen-LAN fehlgeschlagen, nutze Supabase-Fallback")
+            Log.i(TAG, "Lampen-LAN fehlgeschlagen, nutze Supabase-Fallback")
         } else {
             Log.i(TAG, "Lampen-LAN uebersprungen: kein lokales Netz")
         }
@@ -593,7 +593,7 @@ object HandyLampClient {
             }
         }
         val prefix = localIpv4()?.substringBeforeLast('.') ?: return
-        val hit = scanSubnet(prefix, network) ?: return
+        val hit = findHost(prefix, network) ?: return
         getState(hit, network)?.let {
             rememberHost(context, hit)
             storeLampState(context, it)
@@ -660,12 +660,28 @@ object HandyLampClient {
     }
 
     private fun rememberHost(context: Context, host: String) {
+        PcLanGate.noteReachable()
         runCatching {
             val prefs = context.getSharedPreferences(HOST_PREFS, Context.MODE_PRIVATE)
             if (prefs.getString(KEY_PC_HOST, "") != host) {
                 prefs.edit {putString(KEY_PC_HOST, host)}
             }
         }.onFailure { Log.w(TAG, "PC-Host konnte nicht gespeichert werden: ${it.message}") }
+    }
+
+    private fun lanAttemptAllowed(context: Context): Boolean {
+        val prefix = localIpv4()?.substringBeforeLast('.') ?: return false
+        return PcLanGate.allowsScan(prefix)
+    }
+
+    private fun findHost(prefix: String, network: Network?): String? {
+        if (!PcLanGate.allowsScan(prefix)) return null
+        val hit = scanSubnet(prefix, network)
+        if (hit == null) {
+            PcLanGate.noteScanFailure(prefix)
+            Log.d(TAG, "Kein PC mit Port $API_PORT im Netz $prefix.0/24 gefunden")
+        }
+        return hit
     }
 
     private fun scanSubnet(prefix: String, network: Network? = null): String? {
