@@ -8,7 +8,9 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.tabslify.core.functions.errorInsert
+import com.tabslify.core.functions.isNetworkFailure
 import com.tabslify.core.logging.Log
+import com.tabslify.core.logging.LogThrottle
 import com.tabslify.core.objects.prvt
 import kotlinx.coroutines.CancellationException
 import java.time.Instant
@@ -54,17 +56,30 @@ class CommandCodeWidgetRefreshWorker(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.w(TAG, "CommandCode-Konten nicht ladbar: ${e.message}")
-                errorInsert(
-                    "CommandCodeWidget",
-                    "CommandCode-Abruf fehlgeschlagen: ${e.message}",
-                    Instant.now().toString(),
-                    "ERROR"
-                )
+                if (isNetworkFailure(e)) {
+                    LogThrottle.warn(
+                        TAG,
+                        "accounts-network",
+                        "CommandCode-Konten nicht ladbar: ${e.message}"
+                    )
+                } else {
+                    Log.w(TAG, "CommandCode-Konten nicht ladbar: ${e.message}")
+                    errorInsert(
+                        "CommandCodeWidget",
+                        "CommandCode-Abruf fehlgeschlagen: ${e.message}",
+                        Instant.now().toString(),
+                        "ERROR"
+                    )
+                }
                 emptyList()
             }
             if (accounts.any { it.error != null }) {
-                Log.w(TAG, "Konten mit Fehler: ${accounts.filter { it.error != null }.joinToString { it.account }}")
+                LogThrottle.warn(
+                    TAG,
+                    "accounts-error",
+                    "Konten mit Fehler: ${accounts.filter { it.error != null }.joinToString { it.account }}",
+                    10 * 60_000L
+                )
             }
 
             val oneAndOne = try {
@@ -72,7 +87,7 @@ class CommandCodeWidgetRefreshWorker(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.w(TAG, "1&1-Abruf fehlgeschlagen: ${e.message}")
+                LogThrottle.warn(TAG, "oneandone-fetch", "1&1-Abruf fehlgeschlagen: ${e.message}")
                 null
             }
             val previous = WidgetSnapshotStore.read(app)
@@ -110,9 +125,17 @@ class CommandCodeWidgetRefreshWorker(
             val request = OneTimeWorkRequestBuilder<CommandCodeWidgetRefreshWorker>()
                 .setInitialDelay(delayMs, TimeUnit.MILLISECONDS)
                 .build()
-            val uniqueName = if (delayMs <= 0L) UNIQUE_NAME else "$UNIQUE_NAME.$delayMs"
+            val uniqueName: String
+            val policy: ExistingWorkPolicy
+            if (delayMs <= 0L) {
+                uniqueName = UNIQUE_NAME
+                policy = ExistingWorkPolicy.KEEP
+            } else {
+                uniqueName = "$UNIQUE_NAME.$delayMs"
+                policy = ExistingWorkPolicy.REPLACE
+            }
             WorkManager.getInstance(app)
-                .enqueueUniqueWork(uniqueName, ExistingWorkPolicy.REPLACE, request)
+                .enqueueUniqueWork(uniqueName, policy, request)
         }
 
         fun enqueueUnique(context: Context, delayMs: Long = 0L) {
