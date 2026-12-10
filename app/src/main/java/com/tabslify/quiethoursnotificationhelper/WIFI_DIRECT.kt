@@ -457,7 +457,7 @@ private fun registerReconnectFailure() {
 
 private fun notifyLaptopUnreachableOnce(context: Context, e: Exception) {
     if (laptopUnreachableNotified) {
-        logWarnThrottled("laptop-unreachable", "Laptop nicht erreichbar: ${e.message}")
+        logWarnThrottled("laptop-unreachable", "Laptop nicht erreichbar: ${e.message}", 30 * 60_000L)
         return
     }
     laptopUnreachableNotified = true
@@ -514,7 +514,44 @@ private val activeServers = mutableListOf<ServerSocket>()
 private val activeClients = mutableMapOf<Socket, Int>()
 
 private val listenerUnboundSince = java.util.concurrent.ConcurrentHashMap<Int, Long>()
-private const val LISTENER_UNBOUND_GRACE = 15_000L
+private const val LISTENER_UNBOUND_GRACE = 90_000L
+
+private class ListenerRestartGate {
+    var attempts = 0
+    var lastAttemptAt = 0L
+    var healthySince = 0L
+}
+
+private val listenerRestartGates = java.util.concurrent.ConcurrentHashMap<String, ListenerRestartGate>()
+private const val LISTENER_RESTART_MIN_MS = 60_000L
+private const val LISTENER_RESTART_MAX_MS = 30 * 60_000L
+private const val LISTENER_HEALTHY_RESET_MS = 5 * 60_000L
+
+private fun restartGateAllows(key: String): Boolean {
+    val gate = listenerRestartGates.getOrPut(key) { ListenerRestartGate() }
+    synchronized(gate) {
+        val now = System.currentTimeMillis()
+        val cooldown = (LISTENER_RESTART_MIN_MS shl gate.attempts.coerceAtMost(5))
+            .coerceAtMost(LISTENER_RESTART_MAX_MS)
+        if (now - gate.lastAttemptAt < cooldown) return false
+        gate.attempts++
+        gate.lastAttemptAt = now
+        gate.healthySince = 0L
+        return true
+    }
+}
+
+private fun restartGateHealthy(key: String) {
+    val gate = listenerRestartGates[key] ?: return
+    synchronized(gate) {
+        val now = System.currentTimeMillis()
+        if (gate.healthySince == 0L) gate.healthySince = now
+        if (now - gate.healthySince >= LISTENER_HEALTHY_RESET_MS) {
+            gate.attempts = 0
+            gate.lastAttemptAt = 0L
+        }
+    }
+}
 
 private fun isServerBound(port: Int): Boolean = synchronized(activeServers) {
     activeServers.any { runCatching { it.localPort == port && !it.isClosed }.getOrDefault(false) }
@@ -745,7 +782,7 @@ private fun launchServer(
                         if (isActive) {
                             logWarnThrottled(
                                 "$errorTag-socket",
-                                "$errorTag: Socket exception, restarting server",
+                                "$errorTag: Socket exception (${e.message}), restarting server",
                                 throwable = e
                             )
                         }
@@ -839,7 +876,7 @@ suspend fun callVisionRawJpeg(
             history = emptyList(),
             userMessage = prompt,
             target = target,
-            model = "meta/llama-3.2-90b-vision-instruct",
+            model = NVIDIA_VISION_MODEL,
             pic = base64Pic,
             provider = AiProvider.NVIDIA,
             onToken = { chunk ->
@@ -886,7 +923,7 @@ suspend fun callVisionRawJpeg(
                     context = context,
                     userMessage = prompt,
                     target = target,
-                    model = "meta/llama-3.2-90b-vision-instruct",
+                    model = NVIDIA_VISION_MODEL,
                     pic = base64Pic,
                     provider = AiProvider.NVIDIA,
                     systemPrompt = systemPrompt,
@@ -1394,14 +1431,18 @@ private fun startTriggerWatchdog(context: Context) {
 private suspend fun CoroutineScope.triggerConnectedHeartbeat(ctx: Context) {
     while (coroutineContext.isActive) {
         if (triggerJob == null || triggerJob?.isActive != true) {
-            logWarnThrottled("restart-trigger", "Trigger listener not active, restarting...")
-            showSimpleNotificationExtern(
-                "⚠️ Trigger Listener",
-                "Neustart des Trigger Listeners...",
-                5.seconds,
-                ctx
-            )
-            startTriggerListener(ctx)
+            if (restartGateAllows("trigger")) {
+                Log.i("CLOUDSA", "Trigger-Listener startet neu")
+                showSimpleNotificationExtern(
+                    "⚠️ Trigger Listener",
+                    "Neustart des Trigger Listeners...",
+                    5.seconds,
+                    ctx
+                )
+                startTriggerListener(ctx)
+            }
+        } else {
+            restartGateHealthy("trigger")
         }
         if (isLaptopConnected) {
             ensureSyncListenersAlive(ctx)
@@ -1423,33 +1464,31 @@ private suspend fun CoroutineScope.triggerReconnectHeartbeat(ctx: Context) {
 
 private fun ensureSyncListenersAlive(context: Context) {
     val ctx = context.applicationContext
-    if (listenerNeedsRestart(mediaCommandJob, Config.MEDIA_COMMAND_PORT)) {
-        logWarnThrottled("restart-media-command", "Media command listener not active, restarting...")
-        startMediaCommandListener(ctx)
-    }
-    if (listenerNeedsRestart(mediaStateJob, Config.MEDIA_STATE_PORT)) {
-        logWarnThrottled("restart-media-state", "Media state listener not active, restarting...")
-        startMediaStateServer(context)
-    }
-    if (listenerNeedsRestart(clipboardJob, Config.CLIPBOARD_PORT)) {
-        logWarnThrottled("restart-clipboard", "Clipboard listener not active, restarting...")
-        startClipboardListener(context)
-    }
-    if (listenerNeedsRestart(executeJob, Config.EXECUTE_PORT)) {
-        logWarnThrottled("restart-execute", "Execute listener not active, restarting...")
-        startExecuteListener(context)
-    }
-    if (listenerNeedsRestart(smsJob, Config.SMS_PORT)) {
-        logWarnThrottled("restart-sms", "SMS listener not active, restarting...")
-        startSmsListener(context)
-    }
-    if (listenerNeedsRestart(spotifyHistoryJob, Config.SPOTIFY_HISTORY_PORT)) {
-        logWarnThrottled("restart-spotify-history", "Spotify history listener not active, restarting...")
-        startSpotifyHistoryListener(context)
-    }
-    if (listenerNeedsRestart(galleryJob, Config.GALLERY_PORT)) {
-        logWarnThrottled("restart-gallery", "Gallery listener not active, restarting...")
-        startGalleryServer(context)
+    val slots = listOf(
+        Triple("media-command", Config.MEDIA_COMMAND_PORT, mediaCommandJob),
+        Triple("media-state", Config.MEDIA_STATE_PORT, mediaStateJob),
+        Triple("clipboard", Config.CLIPBOARD_PORT, clipboardJob),
+        Triple("execute", Config.EXECUTE_PORT, executeJob),
+        Triple("sms", Config.SMS_PORT, smsJob),
+        Triple("spotify-history", Config.SPOTIFY_HISTORY_PORT, spotifyHistoryJob),
+        Triple("gallery", Config.GALLERY_PORT, galleryJob)
+    )
+    for ([key, port, job] in slots) {
+        if (!listenerNeedsRestart(job, port)) {
+            restartGateHealthy(key)
+            continue
+        }
+        if (!restartGateAllows(key)) continue
+        Log.i("CLOUDSA", "Listener $key (Port $port) startet neu")
+        when (key) {
+            "media-command" -> startMediaCommandListener(ctx)
+            "media-state" -> startMediaStateServer(ctx)
+            "clipboard" -> startClipboardListener(ctx)
+            "execute" -> startExecuteListener(ctx)
+            "sms" -> startSmsListener(ctx)
+            "spotify-history" -> startSpotifyHistoryListener(ctx)
+            "gallery" -> startGalleryServer(ctx)
+        }
     }
 }
 
