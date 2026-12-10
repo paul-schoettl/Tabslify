@@ -503,8 +503,12 @@ fun previewOf(conversation: TikTokConversation): String {
     val ownMedia = conversation.lastKind == "video" ||
         conversation.lastKind == "photo" || conversation.lastKind == "sticker"
     val peerShared = !conversation.lastIsOwn && (sharedPost || ownMedia)
+    val ownLabel = when (raw) {
+        TikTokProto.PLACEHOLDER_STICKER -> "Sticker"
+        else -> raw
+    }
     return when {
-        conversation.lastIsOwn -> "Du: $raw".take(140)
+        conversation.lastIsOwn -> "Du: $ownLabel".take(140)
         peerShared -> {
             val what = when {
                 conversation.lastKind == "sticker" -> "einen Sticker"
