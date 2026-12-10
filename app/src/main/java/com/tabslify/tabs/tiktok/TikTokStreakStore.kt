@@ -37,7 +37,7 @@ object TikTokStreakStore {
                 if (stamp.isNotEmpty() && !isFresh(stamp, cutoff)) continue
                 out[convId] = DayStreak(days, row.optBoolean("grey", false))
             }
-            Log.i(TAG, "Serienzahlen aus Supabase: ${out.size}")
+            Log.d(TAG, "Serienzahlen aus Supabase: ${out.size}")
             out
         }.getOrElse {
             Log.w(TAG, "Serienzahlen nicht ladbar: ${it.message}")
