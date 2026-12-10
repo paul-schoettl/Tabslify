@@ -68,7 +68,7 @@ object CommandCodeUsageRepository {
         accounts.map { account -> loadAccount(context, account, offline) }
     }
 
-    private fun resolveAccounts(context: Context): List<String> {
+    private suspend fun resolveAccounts(context: Context): List<String> {
         val fetched = PcUsageClient.fetchAccounts(context)
         if (!fetched.isNullOrEmpty()) return fetched
         val cached = PcUsageClient.knownAccounts(context)
@@ -83,7 +83,7 @@ object CommandCodeUsageRepository {
     ): AccountUsage = coroutineScope {
         var cookie = readCookie(context, account)
         if (cookie.isEmpty() || !cookieIsFromPc(context, account)) {
-            val fresh = refreshCookieFromPc(context, account)
+            val fresh = refreshCookie(context, account)
             if (fresh.isNotEmpty()) {
                 cookie = fresh
                 markCookieFromPc(context, account)
@@ -100,7 +100,7 @@ object CommandCodeUsageRepository {
         try {
             AccountUsage(account, fetchUsage(cookie, offline), null, missing = false, expired = false)
         } catch (expired: CookieExpiredException) {
-            val refreshed = refreshCookieFromPc(context, account)
+            val refreshed = refreshCookie(context, account, forceRefresh = true)
             if (refreshed.isEmpty() || refreshed == cookie) {
                 AccountUsage(account, null, expired.message, missing = false, expired = true)
             } else {
@@ -175,8 +175,8 @@ object CommandCodeUsageRepository {
         CommandCodeUsage(planId, used, cap, pct, pacePct, offlineDays)
     }
 
-    private fun refreshCookieFromPc(context: Context, account: String): String {
-        val fresh = PcUsageClient.fetchCookie(context, account)?.let { sanitizeCookie(it) }.orEmpty()
+    private suspend fun refreshCookie(context: Context, account: String, forceRefresh: Boolean = false): String {
+        val fresh = PcUsageClient.fetchCookie(context, account, forceRefresh)?.let { sanitizeCookie(it) }.orEmpty()
         if (fresh.isNotEmpty()) {
             writeCookie(context, account, fresh)
         }
