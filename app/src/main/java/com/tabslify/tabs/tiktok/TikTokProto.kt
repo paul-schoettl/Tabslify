@@ -13,6 +13,7 @@ data class TikTokMessage(
     val convId: String,
     val convHash: Long,
     val senderId: String,
+    val senderSecUid: String = "",
     val text: String,
     val timestamp: Long,
     val timestampUs: Long = 0L,
@@ -133,6 +134,7 @@ object TikTokProto {
     private const val ACK_CONV_TYPE_ONE_TO_ONE = 1L
     private const val ACK_INBOX_TYPE = 0L
     private const val SEND_MESSAGE_TYPE_TEXT = 7
+    private const val SEND_FIELD_REPLY = 11
     private const val STREAK_CMD_NONE = 0
     private const val STREAK_CMD_START = 1
     private const val STREAK_CMD_END = 2
@@ -152,6 +154,10 @@ object TikTokProto {
     private const val KIND_PHOTO = "photo"
     private const val KIND_VIDEO = "video"
     private const val KIND_VOICE = "voice"
+    const val PLACEHOLDER_STICKER = "😀 Sticker"
+    const val PLACEHOLDER_PHOTO = "🖼️ Bild"
+    const val PLACEHOLDER_VIDEO = "🎬 Video"
+    val MEDIA_PLACEHOLDER_TEXTS = setOf(PLACEHOLDER_STICKER, PLACEHOLDER_PHOTO, PLACEHOLDER_VIDEO)
     private const val MAX_BESCHRIEBUNG = 60000
     private const val MAX_VORSCHAU = 24
     private const val MAX_TEXT = 200
@@ -470,7 +476,11 @@ object TikTokProto {
         deviceId: String,
         meta: TikTokConvMeta,
         contentJson: String,
-        clientMessageId: String
+        clientMessageId: String,
+        replyToId: String = "",
+        replyToUid: String = "",
+        replyToSecUid: String = "",
+        replyToContent: String = ""
     ): ByteArray {
         val sendBody = ByteArrayOutputStream().apply {
             writeString(this, 1, meta.convId)
@@ -480,9 +490,32 @@ object TikTokProto {
             writeVarintField(this, 6, SEND_MESSAGE_TYPE_TEXT.toLong())
             writeString(this, 7, meta.ticket)
             writeString(this, 8, clientMessageId)
+            if (replyToId.isNotEmpty()) {
+                val ziel = replyToId.toLongOrNull() ?: 0L
+                val quote = ByteArrayOutputStream().apply {
+                    writeVarintField(this, 1, ziel)
+                    writeString(this, 2, replyPayloadJson(replyToContent, replyToUid, replyToSecUid))
+                    writeVarintField(this, 3, ziel)
+                }.toByteArray()
+                writeBytes(this, SEND_FIELD_REPLY, quote)
+            }
         }.toByteArray()
         return buildRequest(params, deviceId, CMD_SEND, System.currentTimeMillis(), sendBody, CMD_SEND)
     }
+
+    fun replyPayloadJson(parentContentJson: String, uid: String, secUid: String): String =
+        JSONObject()
+            .put("content", parentContentJson)
+            .put("refmsg_content", parentContentJson)
+            .put("refmsg_sec_uid", secUid)
+            .put("refmsg_type", 7)
+            .put("refmsg_uid", uid)
+            .put("refmsg_sub_type", "")
+            .put("refmsg_template_quote", "")
+            .toString()
+
+    fun replyContentJson(text: String): String =
+        JSONObject().put("aweType", 703).put("text", text).toString()
 
     fun parseSendResponse(bytes: ByteArray): TikTokSendResult {
         var statusCode = -1
@@ -714,6 +747,7 @@ object TikTokProto {
             convId = raw.convId,
             convHash = raw.convHash,
             senderId = raw.senderId,
+            senderSecUid = raw.senderSecUid,
             text = raw.text,
             timestamp = raw.timestamp,
             timestampUs = raw.timestampUs,
@@ -740,6 +774,7 @@ object TikTokProto {
         val convId: String,
         val convHash: Long,
         val senderId: String,
+        val senderSecUid: String = "",
         val text: String,
         val timestamp: Long,
         val timestampUs: Long,
@@ -844,6 +879,7 @@ object TikTokProto {
             convId = convId,
             convHash = convHash,
             senderId = senderId,
+            senderSecUid = stringField(fields, 14).orEmpty(),
             text = classified.text,
             timestamp = timestamp,
             timestampUs = timestampUs,
@@ -941,7 +977,7 @@ object TikTokProto {
             val fallback = sticker.firstOrNull { it.number == 4 && it.value is ByteArray }
                 ?.value?.let { deepUrl(it as ByteArray) }.orEmpty()
             val url = animated.ifEmpty { fallback }
-            if (url.isNotEmpty()) return Classified("😀 Sticker", url, KIND_STICKER)
+            if (url.isNotEmpty()) return Classified(PLACEHOLDER_STICKER, url, KIND_STICKER)
         }
         val picture = bytesField(fields, 4)?.let { readFields(it) }
         if (picture != null) {
@@ -954,7 +990,7 @@ object TikTokProto {
             val url = full.ifEmpty { thumb }
             if (url.isNotEmpty()) {
                 val key = imageBytes?.let { decryptKeyOf(it) }.orEmpty()
-                return Classified("🖼️ Bild", url, KIND_PHOTO, key)
+                return Classified(PLACEHOLDER_PHOTO, url, KIND_PHOTO, key)
             }
         }
         val video = bytesField(fields, 5)
@@ -968,7 +1004,7 @@ object TikTokProto {
             val duration = 0L
             if (cover.isNotEmpty() || stream.isNotEmpty()) {
                 return Classified(
-                    text = "🎬 Video",
+                    text = PLACEHOLDER_VIDEO,
                     mediaUrl = cover.ifEmpty { stream },
                     mediaKind = KIND_VIDEO,
                     mediaStream = stream,
@@ -998,7 +1034,7 @@ object TikTokProto {
             val url = imageBytes?.let { urls(it, 2).firstOrNull() }.orEmpty()
             if (url.isNotEmpty()) {
                 val key = imageBytes?.let { decryptKeyOf(it) }.orEmpty()
-                return Classified("🖼️ Bild", url, KIND_PHOTO, key)
+                return Classified(PLACEHOLDER_PHOTO, url, KIND_PHOTO, key)
             }
         }
         return null
