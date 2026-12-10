@@ -23,7 +23,7 @@ object LampWidgetSync {
 
     private const val TAG = "LampWidget"
     private const val CHANNEL_NAME = "lamp_state_widget"
-    private const val NETWORK_DEBOUNCE_MS = 3_000L
+    private const val NETWORK_DEBOUNCE_MS = 60_000L
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -35,6 +35,9 @@ object LampWidgetSync {
 
     @Volatile
     private var lastNetworkRefreshAt = 0L
+
+    @Volatile
+    private var lastValidated: Boolean? = null
 
     fun updateIcon(context: Context) {
         CommandCodeWidgetRenderer.pushCurrent(context.applicationContext)
@@ -84,6 +87,9 @@ object LampWidgetSync {
             }
 
             override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                val validated = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                if (validated == lastValidated) return
+                lastValidated = validated
                 onNetworkChanged(appContext)
             }
         }
