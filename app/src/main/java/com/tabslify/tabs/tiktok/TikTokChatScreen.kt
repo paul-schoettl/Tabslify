@@ -117,12 +117,13 @@ fun TikTokChatScreen(
         sendError = null
         isSending = true
         pendingText = text
+        val antwort = replyTarget
         draft = ""
         persistDraft("")
         replyTarget = null
         scope.launch {
             runCatching {
-                TikTokDmClient.send(context, conversation.convId, text)
+                TikTokDmClient.send(context, conversation.convId, text, antwort)
             }.onSuccess {
                 sendError = null
                 pendingText = null
@@ -757,6 +758,10 @@ private fun MessageBubble(
                                 message = message,
                                 contentScale = if (sticker) androidx.compose.ui.layout.ContentScale.Fit
                                 else androidx.compose.ui.layout.ContentScale.Crop,
+                                failureLabel = message.text.takeIf {
+                                    it == TikTokProto.PLACEHOLDER_STICKER ||
+                                        it == TikTokProto.PLACEHOLDER_PHOTO
+                                },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .then(mediaSize)
@@ -783,18 +788,16 @@ private fun MessageBubble(
                     }
                     Spacer(Modifier.height(6.dp))
                 }
-                val hasMedia = when (message.mediaKind) {
+                val mediaShown = when (message.mediaKind) {
                     "voice" -> message.mediaStream.isNotEmpty()
                     "video" -> message.mediaStream.isNotEmpty() ||
                         message.mediaUrl.isNotEmpty() || message.mediaVid.isNotEmpty()
 
                     else -> message.mediaUrl.isNotEmpty()
                 }
-                val isPlaceholderOnly = hasMedia && (
-                    message.text == "🖼️ Bild" || message.text == "🎬 Video" ||
-                        message.text.startsWith("🎤 Sprache")
-                    )
-                if (message.text.isNotEmpty() && !isPlaceholderOnly) {
+                val isPlaceholder = message.text in TikTokProto.MEDIA_PLACEHOLDER_TEXTS ||
+                    message.text.startsWith("🎤 Sprache")
+                if (message.text.isNotEmpty() && (!isPlaceholder || !mediaShown)) {
                     Text(
                         text = message.text,
                         color = textColor,
