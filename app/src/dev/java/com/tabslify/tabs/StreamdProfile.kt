@@ -154,6 +154,9 @@ fun streamHasWireguardPermission(context: Context): Boolean =
     ContextCompat.checkSelfPermission(context, WIREGUARD_PERMISSION) ==
         PackageManager.PERMISSION_GRANTED
 
+fun streamWireGuardInstalled(context: Context): Boolean =
+    context.packageManager.getLaunchIntentForPackage("com.wireguard.android") != null
+
 suspend fun streamStartVpn(
     context: Context,
     tunnel: String,
@@ -161,6 +164,10 @@ suspend fun streamStartVpn(
 ): Boolean {
     if (streamVpnActive(context)) return true
     if (tunnel.isBlank() || !streamHasWireguardPermission(context)) return false
+    if (!streamWireGuardInstalled(context)) {
+        Log.w("StreamdProfile", "WireGuard ist nicht installiert, Tunnel $tunnel nicht startbar")
+        return false
+    }
     val cm = context.applicationContext.getSystemService(ConnectivityManager::class.java)
         ?: return false
     val request = NetworkRequest.Builder()
