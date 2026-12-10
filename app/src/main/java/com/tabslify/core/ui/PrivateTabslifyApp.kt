@@ -179,6 +179,7 @@ import coil.compose.rememberAsyncImagePainter
 import com.tabslify.R
 import com.tabslify.core.TabNavigationViewModel
 import com.tabslify.core.functions.isCompositionCancellation
+import com.tabslify.core.functions.launchSafely
 import com.tabslify.core.logging.Log
 import com.tabslify.core.objects.Config
 import com.tabslify.core.objects.Config.cms
@@ -1702,7 +1703,7 @@ fun MainTabslifyScreen(storage: Storage) {
                                                                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                                                             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                                                         }
-                                                                    context.startActivity(intent)
+                                                                    launchSafely(context, intent, "PrivateTabslifyApp")
                                                                     haptic.performHapticFeedback(
                                                                         HapticFeedbackType.LongPress
                                                                     )
@@ -1854,7 +1855,7 @@ fun MainTabslifyScreen(storage: Storage) {
                                                                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                                                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                                             }
-                                                        context.startActivity(intent)
+                                                        launchSafely(context, intent, "PrivateTabslifyApp")
                                                         haptic.performHapticFeedback(
                                                             HapticFeedbackType.LongPress
                                                         )
@@ -1884,7 +1885,7 @@ fun MainTabslifyScreen(storage: Storage) {
                                                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                                     }
-                                                    context.startActivity(intent)
+                                                    launchSafely(context, intent, "PrivateTabslifyApp")
                                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                                 }) {
                                                     Icon(
@@ -2241,7 +2242,7 @@ fun MainTabslifyScreen(storage: Storage) {
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
-                context.startActivity(intent)
+                launchSafely(context, intent, "PrivateTabslifyApp")
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 fullscreenImageDialogData = null
             }
