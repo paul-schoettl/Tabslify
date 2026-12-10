@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
 import com.tabslify.R
+import com.tabslify.core.functions.launchSafely
 import com.tabslify.core.ui.Accent
 import com.tabslify.core.ui.AccentDim
 import com.tabslify.core.ui.BgCard
@@ -471,7 +472,7 @@ private fun VirusTotalResultCard(stats: VirusTotalStats, permalink: String) {
     OutlinedButton(
         onClick = {
             val intent = Intent(Intent.ACTION_VIEW, permalink.toUri())
-            context.startActivity(intent)
+            launchSafely(context, intent, "VirusTotal")
         },
         modifier = Modifier.fillMaxWidth()
     ) {
