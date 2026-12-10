@@ -58,6 +58,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.tabslify.R
 import com.tabslify.core.TabNavigationViewModel
+import com.tabslify.core.functions.launchSafely
 import com.tabslify.core.objects.Config
 import com.tabslify.core.ui.Accent
 import com.tabslify.core.ui.AccentDim
@@ -149,10 +150,12 @@ fun FitnessTabContent(
             onConfirm = {
                 showPermissionDialog = false
                 directedToSettings = true
-                context.startActivity(
+                launchSafely(
+                    context,
                     Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
                         data = Uri.fromParts("package", context.packageName, null)
-                    }
+                    },
+                    "Fitness"
                 )
             }
         )
