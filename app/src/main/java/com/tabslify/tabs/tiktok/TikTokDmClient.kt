@@ -11,6 +11,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,6 +19,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -59,6 +61,8 @@ object TikTokDmClient {
     private const val URL_ERNEUERUNG_SPERRE_MS = 5000L
     private const val POLL_INTERVAL_MS = 30_000L
     private const val ACTIVE_POLL_INTERVAL_MS = 5_000L
+    private const val READ_BURST_INTERVAL_MS = 1_500L
+    private const val READ_BURST_WINDOW_MS = 60_000L
     private const val MARK_READ_INTERVAL_MS = 2_000L
     private const val FRONTIER_FOLLOWUP_DELAY_MS = 1_200L
     private const val READ_STATE_CACHE_MS = 8_000L
@@ -89,6 +93,10 @@ object TikTokDmClient {
     private val lastMarkedTimestamp = mutableMapOf<String, Long>()
     private val readWatermarkUs = mutableMapOf<String, Long>()
     private val readStateCache = mutableMapOf<String, Pair<Long, Boolean>>()
+    private val pendingSent = mutableMapOf<String, TikTokMessage>()
+    private const val PENDING_SENT_MAX = 40
+    private val loadMutex = Mutex()
+    @Volatile private var readBurstUntil = 0L
 
     private var streakDays: Map<String, TikTokStreakStore.DayStreak> = emptyMap()
 
@@ -159,29 +167,41 @@ object TikTokDmClient {
             }
             openConvJob = scope.launch {
                 while (isActive) {
-                    delay(ACTIVE_POLL_INTERVAL_MS.milliseconds)
                     if (openConvId != convId) break
-                    if (!isForeground) continue
-                    runCatching { openConversation(app, convId, mergeOnly = true) }
-                        .onFailure { Log.w(TAG, "Live sync failed: ${it.message}") }
-                    if (openConvId != convId) break
-                    val meta = _feed.value.convMeta[convId]
-                    val unread = _feed.value.conversations
-                        .firstOrNull { it.convId == convId }?.unread ?: 0
-                    val newest = _feed.value.messages
-                        .asSequence()
-                        .filter { it.convId == convId }
-                        .maxOfOrNull { it.timestamp } ?: 0L
-                    val newMessage = newest > 0L &&
-                        newest > (lastMarkedTimestamp[convId] ?: 0L)
-                    if ((unread > 0 || newMessage) && canMarkRead(convId)) {
-                        runCatching { markRead(app, convId) }
-                            .onFailure { Log.w(TAG, "Live mark-read failed: ${it.message}") }
-                        runCatching { ackMessages(app, convId) }
-                            .onFailure { Log.w(TAG, "Live ack failed: ${it.message}") }
+                    if (isForeground) {
+                        val peerRead = async {
+                            try {
+                                refreshPeersReadIndex(app, convId)
+                            } catch (error: CancellationException) {
+                                throw error
+                            } catch (error: Exception) {
+                                Log.w(TAG, "Peer read-index failed: ${error.message}")
+                            }
+                        }
+                        runCatching { openConversation(app, convId, mergeOnly = true) }
+                            .onFailure { Log.w(TAG, "Live sync failed: ${it.message}") }
+                        peerRead.await()
+                        if (openConvId != convId) break
+                        val unread = _feed.value.conversations
+                            .firstOrNull { it.convId == convId }?.unread ?: 0
+                        val newest = _feed.value.messages
+                            .asSequence()
+                            .filter { it.convId == convId }
+                            .maxOfOrNull { it.timestamp } ?: 0L
+                        val newMessage = newest > 0L &&
+                            newest > (lastMarkedTimestamp[convId] ?: 0L)
+                        if ((unread > 0 || newMessage) && canMarkRead(convId)) {
+                            runCatching { markRead(app, convId) }
+                                .onFailure { Log.w(TAG, "Live mark-read failed: ${it.message}") }
+                            runCatching { ackMessages(app, convId) }
+                                .onFailure { Log.w(TAG, "Live ack failed: ${it.message}") }
+                        }
                     }
-                    runCatching { refreshPeersReadIndex(app, convId) }
-                        .onFailure { Log.w(TAG, "Peer read-index failed: ${it.message}") }
+                    val burst = System.currentTimeMillis() < readBurstUntil
+                    delay(
+                        (if (burst) READ_BURST_INTERVAL_MS else ACTIVE_POLL_INTERVAL_MS)
+                            .milliseconds
+                    )
                 }
             }
         }
@@ -209,6 +229,8 @@ object TikTokDmClient {
                 if (openConvId == convId) {
                     runCatching { openConversation(app, convId, mergeOnly = true) }
                         .onFailure { Log.w(TAG, "Frontier follow-up failed: ${it.message}") }
+                    runCatching { refreshPeersReadIndex(app, convId) }
+                        .onFailure { Log.w(TAG, "Peer read-index failed: ${it.message}") }
                 }
                 load(app)
                 if (openConvId == convId) {
@@ -224,67 +246,79 @@ object TikTokDmClient {
         }
     }
 
-    suspend fun load(context: Context): TikTokFeed = withContext(Dispatchers.IO) {        this@TikTokDmClient.context = context.applicationContext as Application
+    suspend fun load(context: Context): TikTokFeed = withContext(Dispatchers.IO) {
+        this@TikTokDmClient.context = context.applicationContext as Application
+        if (!loadMutex.tryLock()) return@withContext _feed.value
         try {
-            val session = TikTokCookieRepository.session(context)
-            val parsed = fetch(session)
-            val named = resolveNames(session.cookie, parsed)
-            val previous = _feed.value
-            if (previous.selfId.isNotEmpty() && previous.selfId != named.selfId) {
-                hasMoreConv.clear()
-                _feed.value = TikTokFeed(emptyList(), emptyList())
-            }
-            selfId = named.selfId
-            val current = _feed.value
-            val byId = LinkedHashMap<String, TikTokMessage>()
-            for (message in current.messages) byId[messageKey(message)] = message
-            for (message in named.messages) byId[messageKey(message)] = message
-            val streaks = mergeStreaks(
-                mergeStreaks(current.streaks, persistedStreaks(named.selfId)),
-                named.streaks
-            )
-            val messages = byId.values.sortedBy { it.timestamp }.let { list ->
-                if (list.size > FEED_MESSAGE_LIMIT) {
-                    Log.i("TikTokTab", "Feed auf $FEED_MESSAGE_LIMIT Nachrichten begrenzt (war ${list.size})")
-                    list.takeLast(FEED_MESSAGE_LIMIT)
-                } else list
-            }
-            val merged = named.copy(
-                messages = messages,
-                hasMore = current.hasMore,
-                streaks = streaks,
-                conversations = named.conversations.map { conversation ->
-                    val alt = current.conversations.firstOrNull { it.convId == conversation.convId }
-                    val watermark = readWatermarkUs[conversation.convId] ?: 0L
-                    val newestUs = messages.asSequence()
-                        .filter { it.convId == conversation.convId && !it.isOwn }
-                        .maxOfOrNull { it.timestampUs } ?: 0L
-                    val unread = if (watermark > 0L && newestUs > 0L && newestUs <= watermark) {
-                        0
-                    } else {
-                        conversation.unread
-                    }
-                    conversation.copy(
-                        name = conversation.name.ifEmpty { alt?.name.orEmpty() },
-                        avatarUrl = conversation.avatarUrl.ifEmpty { alt?.avatarUrl.orEmpty() },
-                        handle = conversation.handle.ifEmpty { alt?.handle.orEmpty() },
-                        unread = unread,
-                        streak = streaks[conversation.convId]
-                            ?: alt?.streak
-                            ?: TikTokStreak()
-                    )
+            try {
+                val session = TikTokCookieRepository.session(context)
+                val parsed = fetch(session)
+                val named = resolveNames(session.cookie, parsed)
+                val previous = _feed.value
+                if (previous.selfId.isNotEmpty() && previous.selfId != named.selfId) {
+                    hasMoreConv.clear()
+                    _feed.value = TikTokFeed(emptyList(), emptyList())
                 }
-            )
-            _feed.value = applyStreaks(merged)
-            applyScrapedStreaks()
-            persistIfChanged(named.selfId, _feed.value)
-            _feed.value
-        } catch (error: TikTokDmException) {
-            val cached = readCache()
-            cached ?: throw error
-        } catch (error: TikTokCookieException) {
-            val cached = readCache()
-            cached ?: throw error
+                selfId = named.selfId
+                val current = _feed.value
+                val byId = LinkedHashMap<String, TikTokMessage>()
+                for (message in current.messages) byId[messageKey(message)] = message
+                for (message in named.messages) byId[messageKey(message)] = message
+                val streaks = mergeStreaks(
+                    mergeStreaks(current.streaks, persistedStreaks(named.selfId)),
+                    named.streaks
+                )
+                val messages = byId.values.sortedBy { it.timestamp }.let { list ->
+                    if (list.size > FEED_MESSAGE_LIMIT) {
+                        Log.i("TikTokTab", "Feed auf $FEED_MESSAGE_LIMIT Nachrichten begrenzt (war ${list.size})")
+                        list.takeLast(FEED_MESSAGE_LIMIT)
+                    } else list
+                }
+                val merged = named.copy(
+                    messages = messages,
+                    hasMore = current.hasMore,
+                    streaks = streaks,
+                    conversations = named.conversations.map { conversation ->
+                        val alt = current.conversations.firstOrNull { it.convId == conversation.convId }
+                        val base = if (alt != null && alt.lastTimestamp > conversation.lastTimestamp) {
+                            alt
+                        } else {
+                            conversation
+                        }
+                        val watermark = readWatermarkUs[conversation.convId] ?: 0L
+                        val newestUs = messages.asSequence()
+                            .filter { it.convId == conversation.convId && !it.isOwn }
+                            .maxOfOrNull { it.timestampUs } ?: 0L
+                        val unread = if (watermark > 0L && newestUs > 0L && newestUs <= watermark) {
+                            0
+                        } else {
+                            conversation.unread
+                        }
+                        base.copy(
+                            name = conversation.name.ifEmpty { alt?.name.orEmpty() },
+                            avatarUrl = conversation.avatarUrl.ifEmpty { alt?.avatarUrl.orEmpty() },
+                            handle = conversation.handle.ifEmpty { alt?.handle.orEmpty() },
+                            unread = unread,
+                            streak = streaks[conversation.convId]
+                                ?: alt?.streak
+                                ?: TikTokStreak()
+                        )
+                    }
+                        .sortedByDescending { it.lastTimestamp }
+                )
+                _feed.value = applyStreaks(merged)
+                applyScrapedStreaks()
+                persistIfChanged(named.selfId, _feed.value)
+                _feed.value
+            } catch (error: TikTokDmException) {
+                val cached = readCache()
+                cached ?: throw error
+            } catch (error: TikTokCookieException) {
+                val cached = readCache()
+                cached ?: throw error
+            }
+        } finally {
+            loadMutex.unlock()
         }
     }
 
@@ -338,9 +372,11 @@ object TikTokDmClient {
         val ctx = context ?: return
         try {
             val dao = TikTokCacheDatabase.get(ctx).messageDao()
-            val behalten = serverseitig
+            val behalten = (serverseitig
                 .filter { it.convId == convId }
-                .map { messageKey(it) }
+                .map { messageKey(it) } +
+                pendingSent.values.filter { it.convId == convId }.map { messageKey(it) })
+                .distinct()
             if (behalten.isEmpty()) {
                 dao.deleteByConversation(convId)
                 return
@@ -472,6 +508,7 @@ object TikTokDmClient {
         convId = convId,
         convHash = convHash,
         senderId = senderId,
+        senderSecUid = senderSecUid,
         text = text,
         timestamp = timestamp,
         timestampUs = timestampUs,
@@ -497,6 +534,7 @@ object TikTokDmClient {
         convId = convId,
         convHash = convHash,
         senderId = senderId,
+        senderSecUid = senderSecUid,
         text = text,
         timestamp = timestamp,
         timestampUs = timestampUs,
@@ -622,6 +660,9 @@ object TikTokDmClient {
         val known = current.messages.mapTo(HashSet()) { messageKey(it) }
         val fresh = messages.filter { !known.contains(messageKey(it)) }
         if (fresh.isEmpty()) return@withContext
+        if (fresh.any { it.isOwn }) {
+            readBurstUntil = System.currentTimeMillis() + READ_BURST_WINDOW_MS
+        }
         val merged = (current.messages + fresh).sortedBy { it.timestamp }
         _feed.value = applyStreaks(
             current.copy(
@@ -640,22 +681,12 @@ object TikTokDmClient {
     ): List<TikTokConversation> {
         if (fresh.isEmpty()) return existing
         val byConv = fresh.groupBy { it.convId }
-        val openId = openConvId
         val updated = existing.map { conversation ->
             val newMessages = byConv[conversation.convId] ?: return@map conversation
-            val latest = newMessages.maxByOrNull { it.timestamp } ?: return@map conversation
-            val incoming = newMessages.count { !it.isOwn }
-            val nextUnread = when {
-                conversation.convId == openId -> 0
-                incoming == 0 -> conversation.unread
-                else -> (conversation.unread + incoming).coerceAtMost(999)
-            }
-            conversation.copy(
-                lastTimestamp = maxOf(conversation.lastTimestamp, latest.timestamp),
-                lastMessage = latest.text.ifEmpty { conversation.lastMessage },
-                lastKind = latest.mediaKind.ifEmpty { conversation.lastKind },
-                lastIsOwn = latest.isOwn,
-                unread = nextUnread
+            deriveConversationRow(
+                conversation = conversation,
+                latest = newMessages.maxByOrNull { it.timestamp },
+                incoming = newMessages.count { !it.isOwn }
             )
         }
         val knownIds = existing.mapTo(HashSet()) { it.convId }
@@ -669,12 +700,33 @@ object TikTokDmClient {
                     name = "",
                     lastTimestamp = latest.timestamp,
                     lastMessage = latest.text,
-                    unread = if (convId == openId) 0 else list.count { !it.isOwn },
+                    unread = if (convId == openConvId) 0 else list.count { !it.isOwn },
                     lastKind = latest.mediaKind,
                     lastIsOwn = latest.isOwn
                 )
             }
         return (updated + created).sortedByDescending { it.lastTimestamp }
+    }
+
+    private fun deriveConversationRow(
+        conversation: TikTokConversation,
+        latest: TikTokMessage?,
+        incoming: Int
+    ): TikTokConversation {
+        if (latest == null || latest.timestamp < conversation.lastTimestamp) return conversation
+        val nextUnread = when {
+            conversation.convId == openConvId -> 0
+            incoming <= 0 -> conversation.unread
+            else -> (conversation.unread + incoming).coerceAtMost(999)
+        }
+        val hasContent = latest.text.isNotEmpty() || latest.mediaKind.isNotEmpty()
+        return conversation.copy(
+            lastTimestamp = maxOf(conversation.lastTimestamp, latest.timestamp),
+            lastMessage = if (hasContent) latest.text else conversation.lastMessage,
+            lastKind = if (hasContent) latest.mediaKind else conversation.lastKind,
+            lastIsOwn = latest.isOwn,
+            unread = nextUnread
+        )
     }
 
     suspend fun saveStreak(convId: String, incoming: TikTokStreak) = withContext(Dispatchers.IO) {
@@ -854,6 +906,7 @@ object TikTokDmClient {
                 convMeta = _feed.value.convMeta + (convId to updatedMeta)
             )
             cancelTikTokPushNotification(context, convId)
+            TikTokPushStore.forgetNotification(context, convId)
         } else {
             Log.w(TAG, "markRead fehlgeschlagen: ${response.exceptionOrNull()?.message}")
         }
@@ -1013,7 +1066,12 @@ object TikTokDmClient {
             fetchProfiles(session.cookie, listOf(uid))[uid]
         }
 
-    suspend fun send(context: Context, convId: String,  text: String): String =
+    suspend fun send(
+        context: Context,
+        convId: String,
+        text: String,
+        replyTo: TikTokMessage? = null
+    ): String =
         withContext(Dispatchers.IO) {
             val clean = text.trim()
             if (clean.isEmpty()) throw TikTokDmException("Leere Nachricht")
@@ -1025,9 +1083,29 @@ object TikTokDmClient {
             if (meta == null || meta.ticket.isEmpty() || meta.convShortId == 0L) {
                 throw TikTokDmException("Chat-Metadaten (Ticket/ShortId) nicht found")
             }
-            val content = JSONObject().put("aweType", 0).put("text", clean).toString()
+            val antwortId = replyTo?.id.orEmpty()
+            val content = if (antwortId.isEmpty()) {
+                JSONObject().put("aweType", 0).put("text", clean).toString()
+            } else {
+                TikTokProto.replyContentJson(clean)
+            }
             val clientMessageId = "${System.currentTimeMillis()}${(100..999).random()}"
-            val body = TikTokProto.buildSendRequest(buildParams(session), session.deviceId, meta, content, clientMessageId)
+            val body = TikTokProto.buildSendRequest(
+                params = buildParams(session),
+                deviceId = session.deviceId,
+                meta = meta,
+                contentJson = content,
+                clientMessageId = clientMessageId,
+                replyToId = antwortId,
+                replyToUid = replyTo?.senderId.orEmpty(),
+                replyToSecUid = replyTo?.senderSecUid.orEmpty(),
+                replyToContent = if (antwortId.isEmpty()) "" else {
+                    JSONObject()
+                        .put("aweType", 0)
+                        .put("text", replyTo?.text.orEmpty())
+                        .toString()
+                }
+            )
             val result = TikTokProto.parseSendResponse(post(SEND_URL, session.cookie, body))
             if (result.newTicket.isNotEmpty()) {
                 _feed.value = _feed.value.copy(
@@ -1050,10 +1128,15 @@ object TikTokDmClient {
                     senderId = _feed.value.selfId,
                     text = clean,
                     timestamp = System.currentTimeMillis(),
-                    timestampUs = System.currentTimeMillis() * 1000L,
-                    isOwn = true
+                    timestampUs = 0L,
+                    isOwn = true,
+                    replyToId = antwortId,
+                    replyToText = replyTo?.text.orEmpty(),
+                    replyToQuote = if (antwortId.isEmpty()) "" else replyTo?.text.orEmpty()
                 )
+                pendingSent[message.id] = message
                 merge(convId, TikTokPage(listOf(message), 0L, false), replace = false)
+                readBurstUntil = System.currentTimeMillis() + READ_BURST_WINDOW_MS
             }
             "Gesendet ($clientMessageId)"
         }
@@ -1198,34 +1281,68 @@ object TikTokDmClient {
         }
     }
 
-    private suspend fun merge(convId: String, page: TikTokPage, replace: Boolean) {        val current = _feed.value
+    private suspend fun merge(convId: String, page: TikTokPage, replace: Boolean) {
+        val current = _feed.value
         val kept = current.messages.filterNot { it.convId == convId }
         val existing = if (replace) emptyList() else current.messages.filter { it.convId == convId }
+        val vorher = current.messages
+            .filter { it.convId == convId }
+            .associateBy { messageKey(it) }
         val byId = LinkedHashMap<String, TikTokMessage>()
         for (message in existing + page.messages) {
             val key = message.id.ifEmpty { "${message.convId}:${message.timestamp}:${message.text}" }
-            val previous = byId[key]
+            val previous = byId[key] ?: vorher[key]
             byId[key] = if (
                 previous != null &&
-                message.mediaStream.isEmpty() &&
-                previous.mediaStream.isNotEmpty() &&
-                previous.mediaKind == message.mediaKind
+                message.mediaKind == previous.mediaKind &&
+                (message.mediaStream.isEmpty() || message.mediaUrl.isEmpty())
             ) {
-                message.copy(mediaStream = previous.mediaStream, mediaUrl = message.mediaUrl.ifEmpty { previous.mediaUrl })
+                message.copy(
+                    mediaStream = message.mediaStream.ifEmpty { previous.mediaStream },
+                    mediaUrl = message.mediaUrl.ifEmpty { previous.mediaUrl }
+                )
             } else {
                 message
             }
         }
+        val vomServer = page.messages.mapNotNull { it.id.takeIf { id -> id.isNotEmpty() } }.toSet()
+        if (vomServer.isNotEmpty()) {
+            pendingSent.keys.removeAll { it in vomServer }
+        }
+        if (pendingSent.size > PENDING_SENT_MAX) {
+            pendingSent.entries
+                .sortedByDescending { it.value.timestamp }
+                .drop(PENDING_SENT_MAX)
+                .forEach { pendingSent.remove(it.key) }
+        }
+        for (message in pendingSent.values.filter { it.convId == convId && it.id !in byId }) {
+            byId[message.id] = message
+        }
         val merged = (kept + byId.values).sortedBy { it.timestamp }
         val streaks = mergeStreaks(current.streaks, page.streaks.filterKeys { it == convId })
+        val latest = merged.asSequence()
+            .filter { it.convId == convId }
+            .maxByOrNull { it.timestamp }
+        val freshIncoming = page.messages.count { !it.isOwn && messageKey(it) !in vorher }
+        val basis = _feed.value
         _feed.value = applyStreaks(
             current.copy(
                 messages = merged,
                 hasMore = hasMoreConv.filterValues { it }.keys.toSet(),
                 streaks = streaks,
-                conversations = current.conversations.map {
-                    streaks[it.convId]?.let { state -> it.copy(streak = state) } ?: it
-                }
+                peerReadIndex = current.peerReadIndex + basis.peerReadIndex,
+                conversations = current.conversations
+                    .map { conversation ->
+                        val withStreak = streaks[conversation.convId]
+                            ?.let { state -> conversation.copy(streak = state) }
+                            ?: conversation
+                        if (withStreak.convId == convId) {
+                            deriveConversationRow(withStreak, latest, freshIncoming)
+                        } else {
+                            withStreak
+                        }
+                    }
+                    .sortedByDescending { it.lastTimestamp }
             )
         )
         persistIfChanged(current.selfId.ifEmpty { selfId }, _feed.value)
