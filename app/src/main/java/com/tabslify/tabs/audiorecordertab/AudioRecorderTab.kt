@@ -57,6 +57,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.tabslify.R
+import com.tabslify.core.functions.launchSafely
 import com.tabslify.core.objects.Config
 import com.tabslify.core.objects.toast
 import com.tabslify.core.ui.APP_BLUE
@@ -132,7 +133,7 @@ fun AudioRecorderTab(
                 val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
                     data = Uri.fromParts("package", context.packageName, null)
                 }
-                context.startActivity(intent)
+                launchSafely(context, intent, "AudioRecorder")
                 toast(context, string)
                 directedToSettings = true
             },
