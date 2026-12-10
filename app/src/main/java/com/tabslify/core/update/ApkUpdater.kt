@@ -7,6 +7,7 @@ import androidx.core.content.FileProvider
 import androidx.core.content.edit
 import androidx.core.net.toUri
 import com.tabslify.core.functions.isCompositionCancellation
+import com.tabslify.core.functions.launchSafely
 import com.tabslify.core.logging.Log
 import com.tabslify.core.objects.Config
 import io.github.jan.supabase.exceptions.RestException
@@ -332,7 +333,7 @@ object ApkUpdater {
             data = "package:${context.packageName}".toUri()
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        context.startActivity(intent)
+        launchSafely(context, intent, TAG)
     }
 
     fun installApk(context: Context, file: File): Boolean {
