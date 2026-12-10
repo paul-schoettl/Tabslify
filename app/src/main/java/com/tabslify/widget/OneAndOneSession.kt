@@ -2,10 +2,12 @@ package com.tabslify.widget
 
 import android.content.Context
 import android.util.Base64
+import com.tabslify.core.functions.EnvelopeCrypto
+import com.tabslify.core.functions.resolvePcSecret
 import com.tabslify.core.logging.Log
+import com.tabslify.core.logging.LogThrottle
 import com.tabslify.core.objects.Config
-import com.tabslify.quiethoursnotificationhelper.laptopName
-import com.tabslify.quiethoursnotificationhelper.resolveSyncSecret
+import com.tabslify.privatetabslifyapp.hasValidatedInternet
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.query.Columns
 import org.json.JSONArray
@@ -14,10 +16,6 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.security.SecureRandom
-import javax.crypto.Cipher
-import javax.crypto.Mac
-import javax.crypto.spec.GCMParameterSpec
-import javax.crypto.spec.SecretKeySpec
 
 object OneAndOneSession {
 
@@ -26,12 +24,27 @@ object OneAndOneSession {
     private const val ROW_ID = "paul"
     private const val KEY_VERSION = 1
     private const val KEY_INFO = "oneandone-sso-v1"
+    private const val KEY_OFFLINE = "oneandone-offline"
+    private const val KEY_NO_SESSION = "oneandone-no-session"
+    private const val KEY_HTTP = "oneandone-cloud-http"
 
     data class Credentials(val identity: String, val session: String)
 
     suspend fun load(context: Context): Credentials? {
+        if (!hasValidatedInternet(context)) {
+            LogThrottle.warnOnceUntilRecovered(
+                TAG,
+                KEY_OFFLINE,
+                "Kein Internet – 1&1-Cloud-Cookie wird übersprungen"
+            )
+            return null
+        }
         if (!Config.hasAuthSession() && !Config.ensureAuthSession()) {
-            Log.w(TAG, "Keine Auth-Session – Cloud-Cookie nicht lesbar")
+            LogThrottle.warnOnceUntilRecovered(
+                TAG,
+                KEY_NO_SESSION,
+                "Keine Auth-Session – Cloud-Cookie nicht lesbar"
+            )
             return null
         }
         val row = runCatching {
@@ -43,7 +56,7 @@ object OneAndOneSession {
                     }.data
             }
         }.getOrElse {
-            Log.w(TAG, "Cloud-Cookie nicht lesbar: ${it.message}")
+            LogThrottle.warn(TAG, KEY_HTTP, "Cloud-Cookie nicht lesbar: ${it.message}")
             return null
         }
         val entry = JSONArray(row).optJSONObject(0) ?: return null
@@ -53,54 +66,31 @@ object OneAndOneSession {
             Log.w(TAG, "Envelope-Version $version wird nicht unterstützt")
             return null
         }
-        val secret = resolveSecret(context)
+        val secret = resolvePcSecret(context)
         if (secret.isBlank()) {
             Log.w(TAG, "Kein Sync-Secret – Cloud-Cookie nicht entschlüsselbar")
             return null
         }
-        return runCatching { decrypt(secret, envelope) }
-            .onFailure { Log.w(TAG, "Cloud-Cookie nicht entschlüsselbar: ${it.message}") }
-            .getOrNull()
+        val credentials = runCatching { decrypt(secret, envelope) }
+            .onFailure {
+                LogThrottle.warn(
+                    TAG,
+                    "oneandone-decrypt",
+                    "Cloud-Cookie nicht entschlüsselbar: ${it.message}"
+                )
+            }
+            .getOrNull() ?: return null
+        LogThrottle.recovered(TAG, KEY_OFFLINE, "Internet wieder verfügbar – 1&1-Cloud-Cookie lesbar")
+        LogThrottle.recovered(TAG, KEY_NO_SESSION, "Auth-Session wieder vorhanden – 1&1-Cloud-Cookie lesbar")
+        LogThrottle.recovered(TAG, KEY_HTTP, "Cloud-Cookie wieder lesbar")
+        return credentials
     }
 
     fun decrypt(secret: String, envelope: String): Credentials {
-        val prefix = "v$KEY_VERSION."
-        require(envelope.startsWith(prefix)) { "unbekannte Envelope-Version" }
-        val raw = Base64.decode(envelope.substring(prefix.length), Base64.NO_WRAP)
-        require(raw.size > 12 + 16) { "Envelope zu kurz" }
-        val iv = raw.copyOfRange(0, 12)
-        val body = raw.copyOfRange(12, raw.size)
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(hkdf(secret), "AES"), GCMParameterSpec(128, iv))
-        cipher.updateAAD(ROW_ID.toByteArray(Charsets.UTF_8))
-        val plaintext = String(cipher.doFinal(body), Charsets.UTF_8)
-        val json = JSONObject(plaintext)
+        val json = JSONObject(EnvelopeCrypto.decrypt(secret, envelope, KEY_VERSION, KEY_INFO, ROW_ID))
         val identity = json.optString("keycloakIdentity")
         require(identity.isNotBlank()) { "leere Identity" }
         return Credentials(identity, json.optString("keycloakSession"))
-    }
-
-    private fun hkdf(secret: String): ByteArray {
-        val mac = Mac.getInstance("HmacSHA256")
-        mac.init(SecretKeySpec(ByteArray(32), "HmacSHA256"))
-        val prk = mac.doFinal(secret.trim().toByteArray(Charsets.UTF_8))
-        mac.init(SecretKeySpec(prk, "HmacSHA256"))
-        mac.update(KEY_INFO.toByteArray(Charsets.UTF_8))
-        mac.update(1)
-        return mac.doFinal().copyOf(32)
-    }
-
-    private fun resolveSecret(context: Context): String {
-        val secrets = context.getSharedPreferences("pc_secrets", Context.MODE_PRIVATE)
-        val registered = context.getSharedPreferences("registered_pcs", Context.MODE_PRIVATE)
-        val names = linkedSetOf<String>()
-        if (laptopName.isNotBlank()) names.add(laptopName)
-        names.addAll(registered.all.keys)
-        names.addAll(secrets.all.keys)
-        for (name in names) {
-            resolveSyncSecret(context, name)?.let { if (it.isNotBlank()) return it }
-        }
-        return ""
     }
 }
 
