@@ -7,6 +7,7 @@ import android.os.Build
 import androidx.core.content.FileProvider
 import com.tabslify.BuildConfig
 import com.tabslify.R
+import com.tabslify.core.functions.launchSafely
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -78,9 +79,11 @@ object ExploreExport {
             putExtra(Intent.EXTRA_SUBJECT, file.name)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        context.startActivity(
+        launchSafely(
+            context,
             Intent.createChooser(intent, context.getString(R.string.teilen))
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            "ExploreExport"
         )
     }
 
