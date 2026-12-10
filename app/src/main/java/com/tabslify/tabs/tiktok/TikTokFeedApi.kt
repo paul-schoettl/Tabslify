@@ -149,19 +149,13 @@ object TikTokFeedApi {
         parseFeed(response)
     }
 
-    /**
-     * Löst ein einzelnes Video über den Feed-Endpunkt auf. `/aweme/detail/` liefert mit der
-     * App-Session nur leere 200er, der Feed akzeptiert dagegen `aweme_id` und liefert die
-     * frisch signierten Play-URLs.
-     */
     suspend fun videoById(context: Context, videoId: String): TikTokFeedVideo? =
         withContext(Dispatchers.IO) {
             if (videoId.isEmpty()) return@withContext null
             val app = context.applicationContext
             val params = deviceParams(app, 0, 0L)
             val response = fetch(app, "$HOST$PFAD_FEED", params, "", "aweme_id=$videoId")
-            val videos = parseFeed(response)
-            videos.firstOrNull { it.videoId == videoId } ?: videos.firstOrNull()
+            parseFeed(response).firstOrNull { it.videoId == videoId }
         }
 
     suspend fun loadFeedPage(
