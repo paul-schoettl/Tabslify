@@ -24,10 +24,14 @@ import com.tabslify.R
 import com.tabslify.core.functions.ExactAlarms
 import com.tabslify.core.functions.canNotify
 import com.tabslify.core.functions.getAppCheckToken
+import com.tabslify.core.functions.isNetworkFailure
 import com.tabslify.core.functions.isTokenExpiredFailure
+import com.tabslify.core.functions.launchSafely
 import com.tabslify.core.logging.Log
+import com.tabslify.core.logging.LogThrottle
 import com.tabslify.core.ui.MenuItem
 import com.tabslify.core.ui.getDeviceName
+import com.tabslify.privatetabslifyapp.hasValidatedInternet
 import io.github.jan.supabase.annotations.SupabaseInternal
 import io.github.jan.supabase.auth.Auth
 import io.github.jan.supabase.auth.auth
@@ -151,7 +155,11 @@ object Config {
 
     var masterPassword: String = ""
 
+    @Volatile
+    private var networkContext: Context? = null
+
     fun init(context: Context) {
+        networkContext = context.applicationContext
         masterPassword = PasswordStorage.loadPassword(context)
             ?: ""
         HomeLocation.migrateLegacy(context)
@@ -313,51 +321,60 @@ object Config {
             Manifest.permission.READ_MEDIA_VIDEO,
             Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED -> requestPermission("img", launcher)
 
-            Manifest.permission.SYSTEM_ALERT_WINDOW -> context.startActivity(
+            Manifest.permission.SYSTEM_ALERT_WINDOW -> launchSafely(
+                context,
                 Intent(
                     Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                     "package:${context.packageName}".toUri()
-                )
-                    .apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK }
+                ),
+                "Config"
             )
 
-            Manifest.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS -> context.startActivity(
+            Manifest.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS -> launchSafely(
+                context,
                 Intent(
                     Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
                     "package:${context.packageName}".toUri()
-                )
-                    .apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK }
+                ),
+                "Config"
             )
 
-            Manifest.permission.MANAGE_EXTERNAL_STORAGE -> context.startActivity(
+            Manifest.permission.MANAGE_EXTERNAL_STORAGE -> launchSafely(
+                context,
                 Intent(
                     Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
                     "package:${context.packageName}".toUri()
-                ).apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK }
+                ),
+                "Config"
             )
 
-            Manifest.permission.REQUEST_INSTALL_PACKAGES -> context.startActivity(
+            Manifest.permission.REQUEST_INSTALL_PACKAGES -> launchSafely(
+                context,
                 Intent(
                     Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                     "package:${context.packageName}".toUri()
-                ).apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK }
+                ),
+                "Config"
             )
 
-            Manifest.permission.PACKAGE_USAGE_STATS -> context.startActivity(
-                Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
-                    .apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK }
+            Manifest.permission.PACKAGE_USAGE_STATS -> launchSafely(
+                context,
+                Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS),
+                "Config"
             )
 
-            Manifest.permission.ACCESS_NOTIFICATION_POLICY -> context.startActivity(
-                Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
-                    .apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK }
+            Manifest.permission.ACCESS_NOTIFICATION_POLICY -> launchSafely(
+                context,
+                Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS),
+                "Config"
             )
 
             Manifest.permission.SCHEDULE_EXACT_ALARM -> ExactAlarms.requestPermission(context)
 
-            NOTIFICATION_LISTENER_PERMISSION -> context.startActivity(
-                Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
-                    .apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK }
+            NOTIFICATION_LISTENER_PERMISSION -> launchSafely(
+                context,
+                Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS),
+                "Config"
             )
 
             else -> launcher.launch(arrayOf(key))
@@ -453,12 +470,34 @@ object Config {
 
     suspend fun ensureAuthSession(timeoutMs: Long = 8_000L): Boolean {
         if (hasAuthSession()) return true
+        val appContext = networkContext
+        if (appContext != null && !hasValidatedInternet(appContext)) {
+            LogThrottle.warnOnceUntilRecovered(
+                "Config",
+                "session-offline",
+                "Kein Internet – Auth-Session wird nicht erneuert"
+            )
+            return false
+        }
+        LogThrottle.recovered(
+            "Config",
+            "session-offline",
+            "Internet wieder verfügbar – Auth-Session wird erneuert"
+        )
         val loaded = try {
             client.auth.loadFromStorage(autoRefresh = true)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.e("Config", "Session reload failed: ${e.message}")
+            if (isNetworkFailure(e)) {
+                LogThrottle.warn(
+                    "Config",
+                    "session-reload-network",
+                    "Session reload failed: ${e.message}"
+                )
+            } else {
+                LogThrottle.error("Config", "session-reload", "Session reload failed", throwable = e)
+            }
             return false
         }
         if (!loaded) return false
@@ -484,11 +523,20 @@ object Config {
             try {
                 client.auth.refreshCurrentSession()
                 authRefreshError = null
+                LogThrottle.recovered("Config", "auth-refresh-network", "Auth-Session-Refresh wieder möglich")
             } catch (e: CancellationException) {
                 authRefreshError = null
                 throw e
             } catch (e: Exception) {
-                Log.e("Config", "Refresh failed", e)
+                if (isNetworkFailure(e)) {
+                    LogThrottle.warn(
+                        "Config",
+                        "auth-refresh-network",
+                        "Auth-Session-Refresh nicht möglich: ${e.message}"
+                    )
+                } else {
+                    LogThrottle.error("Config", "auth-refresh", "Refresh failed", throwable = e)
+                }
                 authRefreshError = e
             } finally {
                 authRefreshVersion++
@@ -577,6 +625,8 @@ fun prvt(): Boolean {
         ignoreCase = true
     ) || !Config.realDevice) && BuildConfig.IS_DEV
 }
+
+fun nrelease(): Boolean = BuildConfig.IS_DEV
 
 fun tNotify(ctx: Context, notificationId: Int, notification: Any, tag: String? = null) {
     if (!canNotify(ctx)) return
