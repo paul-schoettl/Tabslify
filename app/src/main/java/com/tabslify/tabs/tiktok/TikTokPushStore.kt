@@ -39,6 +39,61 @@ object TikTokPushStore {
     fun conversation(convId: String): TikTokConversation? =
         runCatching { TikTokDmClient.currentConversation(convId) }.getOrNull()
 
+    suspend fun registerNotification(
+        context: Context,
+        convId: String,
+        peerId: String,
+        name: String,
+        messageTs: Long
+    ) = withContext(Dispatchers.IO) {
+        if (convId.isEmpty()) return@withContext
+        runCatching {
+            Config.safeCall {
+                Config.client.from(TIKTOK_NOTIFICATION_TABLE).upsert(
+                    buildJsonObject {
+                        put("conv_id", convId)
+                        put("origin", origin(context))
+                        put("peer_id", peerId)
+                        put("name", name)
+                        put("message_ts", messageTs)
+                    }
+                )
+            }
+        }.onFailure {
+            Log.w(TAG, "Notification nicht in Supabase meldbar: ${it.message}")
+        }
+        Unit
+    }
+
+    suspend fun forgetNotification(context: Context, convId: String) =
+        withContext(Dispatchers.IO) {
+            if (convId.isEmpty()) return@withContext
+            runCatching {
+                Config.safeCall {
+                    Config.client.from(TIKTOK_NOTIFICATION_TABLE).delete {
+                        filter { eq("conv_id", convId) }
+                    }
+                }
+            }.onFailure {
+                Log.w(TAG, "Notification nicht aus Supabase entfernbar: ${it.message}")
+            }
+            Unit
+        }
+
+    suspend fun refreshNotificationStates(context: Context) = withContext(Dispatchers.IO) {
+        runCatching {
+            Config.safeCall {
+                Config.client.functions.invoke(
+                    function = TIKTOK_PUSH_FUNCTION,
+                    body = buildJsonObject {}
+                )
+            }
+        }.onFailure {
+            Log.w(TAG, "Notification-Status nicht abrufbar: ${it.message}")
+        }
+        Unit
+    }
+
     fun remember(context: Context, convId: String, name: String, text: String) {        if (convId.isEmpty()) return
         val cleanText = text.trim()
         if (name.isBlank() && cleanText.isBlank()) return
