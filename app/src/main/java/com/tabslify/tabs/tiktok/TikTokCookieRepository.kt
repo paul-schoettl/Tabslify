@@ -7,6 +7,7 @@ import com.tabslify.quiethoursnotificationhelper.laptopIp
 import com.tabslify.quiethoursnotificationhelper.laptopName
 import com.tabslify.quiethoursnotificationhelper.resolveSyncSecret
 import com.tabslify.tabs.authenticator.TotpGenerator
+import com.tabslify.widget.PcLanGate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -101,15 +102,17 @@ object TikTokCookieRepository {
             }
         }
         val prefix = localIpv4()?.substringBeforeLast('.') ?: return@withContext null
+        if (!PcLanGate.allowsScan(prefix)) return@withContext null
         val hit = scanSubnet(prefix)
-        if (hit != null) {
-            Log.i(TAG, "PC per Netzwerkscan found: $hit")
-            val session = requestSession(hit, secret)
-            if (session != null) rememberHost(context, hit)
-            return@withContext session
+        if (hit == null) {
+            PcLanGate.noteScanFailure(prefix)
+            Log.d(TAG, "Kein PC mit Port $API_PORT im Netz $prefix.0/24 gefunden")
+            return@withContext null
         }
-        Log.w(TAG, "Kein PC mit Port $API_PORT im Netz $prefix.0/24 found")
-        null
+        Log.i(TAG, "PC per Netzwerkscan found: $hit")
+        val session = requestSession(hit, secret)
+        if (session != null) rememberHost(context, hit)
+        return@withContext session
     }
 
     private fun resolveSecret(context: Context): String {
@@ -160,6 +163,7 @@ object TikTokCookieRepository {
     }.getOrDefault("")
 
     private fun rememberHost(context: Context, host: String) {
+        PcLanGate.noteReachable()
         try {
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .edit { putString(KEY_PC_HOST, host)}
