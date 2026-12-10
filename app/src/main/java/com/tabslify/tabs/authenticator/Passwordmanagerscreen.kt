@@ -106,6 +106,7 @@ import androidx.core.content.edit
 import androidx.core.net.toUri
 import com.tabslify.R
 import com.tabslify.core.activities.Tabslify.Companion.appScope
+import com.tabslify.core.functions.launchSafely
 import com.tabslify.core.objects.Config
 import com.tabslify.core.objects.Config.realDevice
 import com.tabslify.core.objects.prvt
@@ -788,7 +789,7 @@ private fun PasswordDetailSheet(
                                         entry.url.toUri()
                                     else
                                         "https://${entry.url}".toUri()
-                                context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+                                launchSafely(context, Intent(Intent.ACTION_VIEW, uri), "Passwordmanager")
                             }
                         )
                     }
