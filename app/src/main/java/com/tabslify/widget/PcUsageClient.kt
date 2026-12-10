@@ -6,10 +6,10 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.SystemClock
 import androidx.core.content.edit
+import com.tabslify.core.functions.resolvePcSecret
 import com.tabslify.core.logging.Log
+import com.tabslify.core.logging.LogThrottle
 import com.tabslify.quiethoursnotificationhelper.laptopIp
-import com.tabslify.quiethoursnotificationhelper.laptopName
-import com.tabslify.quiethoursnotificationhelper.resolveSyncSecret
 import com.tabslify.tabs.authenticator.TotpGenerator
 import org.json.JSONArray
 import org.json.JSONObject
@@ -120,7 +120,16 @@ object PcUsageClient {
         }.onFailure { Log.w(TAG, "PC-Host konnte nicht gespeichert werden: ${it.message}") }
     }
 
-    fun fetchAccounts(context: Context): List<String>? {
+    suspend fun fetchAccounts(context: Context): List<String>? {
+        val cloud = CommandCodeCredentials.load(context)
+        if (cloud != null && cloud.accounts.isNotEmpty()) {
+            rememberAccounts(context, cloud.accounts, cloud.legacy)
+            return cloud.accounts
+        }
+        return fetchAccountsFromPc(context)
+    }
+
+    private fun fetchAccountsFromPc(context: Context): List<String>? {
         val body = request(context, "GET", ACCOUNTS_ENDPOINT) ?: return null
         return runCatching {
             val root = JSONObject(body)
@@ -134,7 +143,15 @@ object PcUsageClient {
         }.getOrNull()
     }
 
-    fun fetchCookie(context: Context, account: String): String? {
+    suspend fun fetchCookie(context: Context, account: String, forceRefresh: Boolean = false): String? {
+        val cloudCookie = CommandCodeCredentials.load(context, force = forceRefresh)?.cookie(account)
+        if (!cloudCookie.isNullOrBlank() && !forceRefresh) return cloudCookie
+        val pcCookie = fetchCookieFromPc(context, account)
+        if (!pcCookie.isNullOrBlank()) return pcCookie
+        return cloudCookie?.takeIf { it.isNotBlank() }
+    }
+
+    private fun fetchCookieFromPc(context: Context, account: String): String? {
         val endpoint = if (account.isBlank() || account == "default") {
             COOKIE_ENDPOINT
         } else {
@@ -154,7 +171,12 @@ object PcUsageClient {
     private suspend fun directOneAndOne(context: Context): OneAndOneSnapshot? {
         val credentials = OneAndOneSession.load(context) ?: return null
         return runCatching { OneAndOneApi.fetch(credentials) }
-            .onFailure { Log.w(TAG, "1&1 direkt fehlgeschlagen: ${it.message}") }
+            .onSuccess {
+                LogThrottle.recovered(TAG, "oneandone-direct", "1&1 direkt wieder erreichbar")
+            }
+            .onFailure {
+                LogThrottle.warn(TAG, "oneandone-direct", "1&1 direkt fehlgeschlagen: ${it.message}")
+            }
             .getOrNull()
     }
 
@@ -176,7 +198,7 @@ object PcUsageClient {
     }
 
     private fun request(context: Context, method: String, endpoint: String): String? {
-        val secret = resolveSecret(context)
+        val secret = resolvePcSecret(context)
         if (secret.isEmpty()) {
             Log.w(TAG, "Kein PC-Sync-Secret – PC-Abruf nicht möglich")
             return null
@@ -190,11 +212,14 @@ object PcUsageClient {
             }
         }
         val prefix = localIpv4()?.substringBeforeLast('.') ?: return null
+        if (!PcLanGate.allowsScan(prefix)) return null
         val hit = scanSubnet(prefix, network)
         if (hit == null) {
-            Log.w(TAG, "Kein PC mit Port $API_PORT im Netz $prefix.0/24 gefunden")
+            PcLanGate.noteScanFailure(prefix)
+            Log.d(TAG, "Kein PC mit Port $API_PORT im Netz $prefix.0/24 gefunden")
             return null
         }
+        PcLanGate.noteReachable()
         val body = call(hit, method, endpoint, secret, network)
         if (body != null) rememberHost(context, hit)
         return body
@@ -362,18 +387,5 @@ object PcUsageClient {
         } finally {
             connection.disconnect()
         }
-    }
-
-    private fun resolveSecret(context: Context): String {
-        val secrets = context.getSharedPreferences("pc_secrets", Context.MODE_PRIVATE)
-        val registered = context.getSharedPreferences("registered_pcs", Context.MODE_PRIVATE)
-        val names = linkedSetOf<String>()
-        if (laptopName.isNotBlank()) names.add(laptopName)
-        names.addAll(registered.all.keys)
-        names.addAll(secrets.all.keys)
-        for (name in names) {
-            resolveSyncSecret(context, name)?.let { if (it.isNotBlank()) return it }
-        }
-        return ""
     }
 }
