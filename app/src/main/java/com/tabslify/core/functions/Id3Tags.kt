@@ -363,11 +363,13 @@ object Id3Tags {
         filePath: String?,
         block: (OutputStream) -> Unit
     ): Boolean {
+        var viaFile = false
         var stream = openResolverWrite(context, uri)
         if (stream == null && filePath != null && Environment.isExternalStorageManager()) {
             stream = try {
                 val raf = RandomAccessFile(File(filePath), "rw")
                 raf.seek(0)
+                viaFile = true
                 object : OutputStream() {
                     override fun write(b: Int) {
                         raf.write(b)
@@ -392,6 +394,14 @@ object Id3Tags {
         }
         return try {
             stream.use(block)
+            if (viaFile && filePath != null) {
+                android.media.MediaScannerConnection.scanFile(
+                    context.applicationContext,
+                    arrayOf(filePath),
+                    null,
+                    null
+                )
+            }
             true
         } catch (e: Exception) {
             Log.w(LOG, "Schreiben fehlgeschlagen: ${e.message}", e)
