@@ -2,7 +2,7 @@ package com.tabslify.tabs.authenticator
 
 import com.tabslify.core.functions.errorInsert
 import com.tabslify.core.functions.isCompositionCancellation
-import com.tabslify.core.functions.isNetworkFailure
+import com.tabslify.core.functions.isTransientFailure
 import com.tabslify.core.objects.Config
 import io.github.jan.supabase.postgrest.postgrest
 import kotlinx.coroutines.Dispatchers
@@ -51,7 +51,7 @@ suspend fun saveTwoFaEntryToSupabase(entry: TwoFAEntry, db: TwoFADatabase? = nul
                     "TwoFARepository",
                     "❌ Supabase Fehler: ${e.message}",
                     Instant.now().toString(),
-                    if (isNetworkFailure(e)) "WARN" else "ERROR"
+                    if (isTransientFailure(e)) "WARN" else "ERROR"
                 )
             }
             false
