@@ -51,7 +51,7 @@ suspend fun runDailyMusicSummary(context: Context) {
             target = AiTarget.MusicSummary,
             serviceKey = "music_summary",
             provider = if (useCommandCode) AiProvider.COMMANDCODE else AiProvider.NVIDIA,
-            model = if (useCommandCode) COMMANDCODE_DEFAULT_MODEL else "openai/gpt-oss-20b",
+            model = if (useCommandCode) COMMANDCODE_DEFAULT_MODEL else NVIDIA_DEFAULT_MODEL,
             onToken = {}
         )
         if (useCommandCode && (result == null || result.startsWith("[!ERROR]"))) {
@@ -67,7 +67,7 @@ suspend fun runDailyMusicSummary(context: Context) {
                 target = AiTarget.MusicSummary,
                 serviceKey = "music_summary",
                 provider = AiProvider.NVIDIA,
-                model = "openai/gpt-oss-20b",
+                model = NVIDIA_DEFAULT_MODEL,
                 onToken = {}
             )
         }
