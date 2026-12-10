@@ -115,6 +115,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.tabslify.R
+import com.tabslify.core.functions.MediaWriteRequest
 import com.tabslify.core.functions.SongHashtags
 import com.tabslify.core.logging.Log
 import com.tabslify.core.ui.Accent
@@ -203,6 +204,25 @@ fun MediaTab(
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted -> viewModel.onPermissionResult(granted) }
+
+    val writeAccessLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        viewModel.onWriteAccessResult(result.resultCode == android.app.Activity.RESULT_OK)
+    }
+
+    LaunchedEffect(state.pendingWriteUris) {
+        val uris = state.pendingWriteUris
+        if (uris.isEmpty()) return@LaunchedEffect
+        val sender = MediaWriteRequest.pendingIntent(context, uris)?.intentSender
+        if (sender == null) {
+            viewModel.onWriteRequestUnavailable()
+        } else {
+            writeAccessLauncher.launch(
+                androidx.activity.result.IntentSenderRequest.Builder(sender).build()
+            )
+        }
+    }
 
     LaunchedEffect(Unit) {
         viewModel.checkAndRefresh()
@@ -3152,7 +3172,8 @@ data class MediaUiState(
     val isLoading: Boolean = false,
     val searchQuery: String = "",
     val currentTab: MediaTab = MediaTab.HOME,
-    val permissionGranted: Boolean? = null // null = noch nicht geprüft
+    val permissionGranted: Boolean? = null,
+    val pendingWriteUris: List<Uri> = emptyList()
 )
 
 enum class MediaTab { HOME, SEARCH, PODCASTS, MUSIC, DOWNLOADER, RECORDER }
@@ -3169,6 +3190,10 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
     private var algJob: Job? = null
     private var taggingJob: Job? = null
     private var taggingAttempted = false
+    private var writeAccessGranted = false
+    private var writeRequestPending = false
+    private var writeRequestSkipped = false
+    private var pendingTagSongs: List<MediaPlayerService.Song> = emptyList()
     private val _uiState = MutableStateFlow(MediaUiState(isLoading = true))
     val uiState: StateFlow<MediaUiState> = _uiState.asStateFlow()
 
@@ -3277,6 +3302,16 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
 
+        val mediaUris = MediaWriteRequest.mediaUris(candidates.map { it.uri })
+        if (!writeAccessGranted && !writeRequestPending && !writeRequestSkipped &&
+            mediaUris.isNotEmpty() && MediaWriteRequest.needsRequest(context, mediaUris)
+        ) {
+            writeRequestPending = true
+            pendingTagSongs = candidates
+            _uiState.value = _uiState.value.copy(pendingWriteUris = mediaUris)
+            return
+        }
+
         taggingAttempted = true
         Log.i(LOG_TAG, "Tags: starte autonom fuer ${candidates.size} Songs")
         taggingJob = viewModelScope.launch {
@@ -3305,6 +3340,25 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
             }
             refresh()
         }
+    }
+
+    fun onWriteAccessResult(granted: Boolean) {
+        writeRequestPending = false
+        writeAccessGranted = granted
+        if (!granted) writeRequestSkipped = true
+        val songs = pendingTagSongs
+        pendingTagSongs = emptyList()
+        _uiState.value = _uiState.value.copy(pendingWriteUris = emptyList())
+        if (songs.isNotEmpty()) tagSongsWithoutTags(songs)
+    }
+
+    fun onWriteRequestUnavailable() {
+        writeRequestPending = false
+        writeRequestSkipped = true
+        val songs = pendingTagSongs
+        pendingTagSongs = emptyList()
+        _uiState.value = _uiState.value.copy(pendingWriteUris = emptyList())
+        if (songs.isNotEmpty()) tagSongsWithoutTags(songs)
     }
 
     fun refresh() {
