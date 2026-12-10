@@ -85,6 +85,7 @@ import com.google.android.gms.tasks.Task
 import com.google.android.gms.tasks.Tasks
 import com.tabslify.R
 import com.tabslify.core.TabNavigationViewModel
+import com.tabslify.core.functions.launchSafely
 import com.tabslify.core.objects.Config
 import com.tabslify.core.objects.Config.client
 import com.tabslify.core.objects.Config.cms
@@ -409,7 +410,7 @@ fun WeatherTabContent(
             val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
                 data = Uri.fromParts("package", ctx.packageName, null)
             }
-            ctx.startActivity(intent)
+            launchSafely(ctx, intent, "Weather")
             toast(ctx, berechtigungenStandortImmerErlauben)
             directedToSettings = true
         }
