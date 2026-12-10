@@ -2,6 +2,7 @@ package com.tabslify.core.activities
 
 import android.app.Application
 import android.app.NotificationManager
+import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -60,6 +61,9 @@ class Tabslify : Application() {
         val serviceScope by lazy {
             CoroutineScope(SupervisorJob() + Dispatchers.IO + coroutineExceptionHandler)
         }
+
+        private fun uncaughtSeverity(throwable: Throwable): String =
+            if (throwable is ActivityNotFoundException || throwable is SecurityException) "WARN" else "ERROR"
     }
 
     override fun onCreate() {
@@ -81,7 +85,7 @@ class Tabslify : Application() {
         Config.realDevice = !getDeviceName().trim().contains("sdk_gphone", ignoreCase = true)
         AppLog.init(this)
         if (Config.realDevice) AppLog.setMinLevel(LogLevel.INFO)
-        AppLog.success("Tabslify", "App gestartet")
+        AppLog.d("Tabslify", "App gestartet")
 
         val defaultHandler = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
@@ -90,8 +94,7 @@ class Tabslify : Application() {
                     "UncaughtException: ${thread.name}",
                     throwable.stackTraceToString().take(8000),
                     Instant.now().toString(),
-                    "ERROR"
-
+                    uncaughtSeverity(throwable)
                 )
             }.onFailure {
                 AppLog.e("Tabslify", "Uncaught-Fehler konnte nicht gespeichert werden: ${it.message}", it)
@@ -104,8 +107,7 @@ class Tabslify : Application() {
                 "CoroutineException: $context",
                 throwable.stackTraceToString().take(8000),
                 Instant.now().toString(),
-                "ERROR"
-
+                uncaughtSeverity(throwable)
             )
         }
 
