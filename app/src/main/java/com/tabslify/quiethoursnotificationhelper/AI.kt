@@ -29,6 +29,8 @@ enum class AiProvider {
 
 const val OPENROUTER_DEFAULT_MODEL = "nvidia/nemotron-3-ultra-550b-a55b:free"
 const val COMMANDCODE_DEFAULT_MODEL = "deepseek/deepseek-v4.1-flash"
+const val NVIDIA_DEFAULT_MODEL = "nvidia/nemotron-3.5-lightning-30b-a3b"
+const val NVIDIA_VISION_MODEL = "thinkingmachines/inkling-2-small"
 private const val COMMANDCODE_PROXY_FUNCTION = "commandcode-proxy"
 
 enum class AiTarget {
@@ -516,7 +518,7 @@ suspend fun sendAiRequest(
 
     return when (resolvedProvider) {
         AiProvider.NVIDIA -> {
-            val resolvedModel = model ?: if (pic != null) "meta/llama-3.2-90b-vision-instruct" else "openai/gpt-oss-20b"
+            val resolvedModel = model ?: if (pic != null) NVIDIA_VISION_MODEL else NVIDIA_DEFAULT_MODEL
             sendChatCompletionsMessage(
                 ctx = context,
                 history = history,
