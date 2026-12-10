@@ -34,6 +34,7 @@ data class CachedMessage(
     val convId: String,
     val convHash: Long,
     val senderId: String,
+    val senderSecUid: String = "",
     val text: String,
     val timestamp: Long,
     val timestampUs: Long = 0L,
