@@ -76,6 +76,7 @@ import com.journeyapps.barcodescanner.DecoratedBarcodeView
 import com.tabslify.R
 import com.tabslify.core.logging.Log
 import com.tabslify.core.functions.errorInsert
+import com.tabslify.core.functions.launchSafely
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -660,7 +661,7 @@ fun SettingsScreenWithScreenshotProtection() {
                     val intent = Intent(Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE).apply {
                         data = "package:${context.packageName}".toUri()
                     }
-                    context.startActivity(intent)
+                    launchSafely(context, intent, "Authenticator")
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = Surface2),
                 modifier = Modifier.fillMaxWidth(),
