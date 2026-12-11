@@ -1622,16 +1622,7 @@ fun stopAllSyncServices(context: Context) {
     }
 }
 
-fun isTriggerPortOpen(): Boolean {
-    return try {
-        Socket().use { socket ->
-            socket.connect(InetSocketAddress("127.0.0.1", Config.TRIGGER_PORT), 1000)
-            true
-        }
-    } catch (_: Exception) {
-        false
-    }
-}
+fun isTriggerPortOpen(): Boolean = isTriggerListenerResponsive(1000)
 
 fun getTriggerListenerStatus(): String {
     val jobActive = triggerJob?.isActive == true
