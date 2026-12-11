@@ -99,6 +99,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.Closeable
@@ -2271,7 +2272,24 @@ fun startMediaCommandListener(context: Context) {
             var line: String?
             while (reader.readLine().also { line = it } != null) sb.append(line)
             client.close()
-            handleMediaCommand(context, JSONObject(sb.toString()))
+            val body = sb.toString().trim()
+            if (body.isEmpty()) {
+                Log.d("CLOUDSA", "startMediaCommandListener: leerer Body ignoriert")
+                return@launchServer
+            }
+            val json = try {
+                JSONObject(body)
+            } catch (_: JSONException) {
+                null
+            }
+            if (json == null) {
+                logWarnThrottled(
+                    "media-command-bad-json",
+                    "startMediaCommandListener: ungültiger Body ignoriert"
+                )
+                return@launchServer
+            }
+            handleMediaCommand(context, json)
         }
 }
 
@@ -2479,7 +2497,12 @@ fun startSpotifyHistoryListener(context: Context) {
             var line: String?
             while (reader.readLine().also { line = it } != null) sb.append(line)
             client.close()
-            handleSpotifyHistoryUpload(context, sb.toString())
+            val body = sb.toString().trim()
+            if (body.isEmpty()) {
+                Log.d("CLOUDSA", "startSpotifyHistoryListener: leerer Body ignoriert")
+                return@launchServer
+            }
+            handleSpotifyHistoryUpload(context, body)
         }
 }
 
@@ -2831,8 +2854,24 @@ fun startExecuteListener(context: Context) {
     if (executeJob?.isActive == true) return
     executeJob =
         launchServer(syncScope, Config.EXECUTE_PORT, "startExecuteListener") { client ->
-            val json = JSONObject(client.inputStream.readBytes().toString(Charsets.UTF_8))
+            val body = client.inputStream.readBytes().toString(Charsets.UTF_8).trim()
             client.close()
+            if (body.isEmpty()) {
+                Log.d("CLOUDSA", "startExecuteListener: leerer Body ignoriert")
+                return@launchServer
+            }
+            val json = try {
+                JSONObject(body)
+            } catch (_: JSONException) {
+                null
+            }
+            if (json == null) {
+                logWarnThrottled(
+                    "execute-bad-json",
+                    "startExecuteListener: ungültiger Body ignoriert"
+                )
+                return@launchServer
+            }
             handleExecuteCommand(context, json)
         }
 }
