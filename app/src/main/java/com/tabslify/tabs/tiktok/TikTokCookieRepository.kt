@@ -7,6 +7,7 @@ import com.tabslify.quiethoursnotificationhelper.laptopIp
 import com.tabslify.quiethoursnotificationhelper.laptopName
 import com.tabslify.quiethoursnotificationhelper.resolveSyncSecret
 import com.tabslify.tabs.authenticator.TotpGenerator
+import com.tabslify.widget.PcLan
 import com.tabslify.widget.PcLanGate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -93,6 +94,7 @@ object TikTokCookieRepository {
             Log.w(TAG, "Kein PC-Sync-Secret – TikTok-Cookie kann nicht beim PC geholt werden")
             return@withContext null
         }
+        val lan = PcLan.resolve(context) ?: return@withContext null
         for (host in pcHosts(context)) {
             val session = requestSession(host, secret)
             if (session != null) {
@@ -101,11 +103,11 @@ object TikTokCookieRepository {
                 return@withContext session
             }
         }
-        val prefix = localIpv4()?.substringBeforeLast('.') ?: return@withContext null
-        if (!PcLanGate.allowsScan(prefix)) return@withContext null
+        val prefix = lan.prefix ?: return@withContext null
+        if (!PcLanGate.allowsScan(context, prefix)) return@withContext null
         val hit = scanSubnet(prefix)
         if (hit == null) {
-            PcLanGate.noteScanFailure(prefix)
+            PcLanGate.noteScanFailure(context, prefix)
             Log.d(TAG, "Kein PC mit Port $API_PORT im Netz $prefix.0/24 gefunden")
             return@withContext null
         }
@@ -163,7 +165,7 @@ object TikTokCookieRepository {
     }.getOrDefault("")
 
     private fun rememberHost(context: Context, host: String) {
-        PcLanGate.noteReachable()
+        PcLanGate.noteReachable(context)
         try {
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .edit { putString(KEY_PC_HOST, host)}
@@ -216,24 +218,6 @@ object TikTokCookieRepository {
         } finally {
             connection.disconnect()
         }
-    }
-
-    private fun localIpv4(): String? {
-        val interfaces = java.net.NetworkInterface.getNetworkInterfaces() ?: return null
-        while (interfaces.hasMoreElements()) {
-            val candidate = interfaces.nextElement() ?: continue
-            val addresses = candidate.inetAddresses ?: continue
-            while (addresses.hasMoreElements()) {
-                val address = addresses.nextElement()
-                if (address is java.net.Inet4Address && !address.isLoopbackAddress &&
-                    !address.isLinkLocalAddress
-                ) {
-                    val host = address.hostAddress ?: continue
-                    if (host.startsWith("192.168.") || host.startsWith("10.")) return host
-                }
-            }
-        }
-        return null
     }
 
     private fun readSession(context: Context): TikTokSession {
