@@ -51,6 +51,15 @@ class CommandCodeWidgetRefreshWorker(
                 Log.w(TAG, "Rollladen-Abgleich fehlgeschlagen: ${e.message}")
             }
 
+            val morningPlan = try {
+                MorningPlanStore.refresh(app)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Morgenplan-Abruf fehlgeschlagen: ${e.message}")
+                null
+            }
+
             val accounts = try {
                 CommandCodeUsageRepository.loadAccounts(app)
             } catch (e: CancellationException) {
