@@ -19,6 +19,9 @@ object ExploreNetworkWatcher {
     @Volatile
     private var callback: ConnectivityManager.NetworkCallback? = null
 
+    @Volatile
+    private var manager: ConnectivityManager? = null
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     @Volatile
@@ -44,8 +47,20 @@ object ExploreNetworkWatcher {
         try {
             cm.registerDefaultNetworkCallback(watcher)
             callback = watcher
+            manager = cm
         } catch (_: Exception) {
         }
+    }
+
+    @Synchronized
+    fun disarm() {
+        val watcher = callback ?: return
+        recheckJob?.cancel()
+        recheckJob = null
+        pendingLabel = null
+        runCatching { manager?.unregisterNetworkCallback(watcher) }
+        callback = null
+        manager = null
     }
 
     private fun scheduleRecheck(appCtx: Context, cm: ConnectivityManager, network: Network) {
