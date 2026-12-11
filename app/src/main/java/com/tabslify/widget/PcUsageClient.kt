@@ -1,10 +1,7 @@
 package com.tabslify.widget
 
 import android.content.Context
-import android.net.ConnectivityManager
 import android.net.Network
-import android.net.NetworkCapabilities
-import android.os.SystemClock
 import androidx.core.content.edit
 import com.tabslify.core.functions.resolvePcSecret
 import com.tabslify.core.logging.Log
@@ -14,7 +11,6 @@ import com.tabslify.tabs.authenticator.TotpGenerator
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
-import java.net.NetworkInterface
 import java.net.URL
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -77,9 +73,6 @@ object PcUsageClient {
     private const val COOKIE_ENDPOINT = "/commandcode/cookie"
     private const val ONEANDONE_ENDPOINT = "/oneandone/usage"
     private const val API_PORT = 8886
-    private const val LAN_WAIT_MS = 4_000L
-    private const val CELLULAR_WAIT_MS = 1_500L
-    private const val LAN_POLL_MS = 150L
     private const val CONNECT_TIMEOUT_MS = 3_000
     private const val READ_TIMEOUT_MS = 8_000
     private const val SCAN_THREADS = 64
@@ -114,6 +107,11 @@ object PcUsageClient {
     }.getOrDefault("")
 
     fun rememberHost(context: Context, host: String) {
+        PcLanGate.noteReachable(context)
+        storeHost(context, host)
+    }
+
+    private fun storeHost(context: Context, host: String) {
         runCatching {
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .edit { putString(KEY_PC_HOST, host) }
@@ -203,24 +201,24 @@ object PcUsageClient {
             Log.w(TAG, "Kein PC-Sync-Secret – PC-Abruf nicht möglich")
             return null
         }
-        val network = lanNetwork(context)
+        val lan = PcLan.resolve(context) ?: return null
         for (host in priorityHosts(context)) {
-            val body = call(host, method, endpoint, secret, network)
+            val body = call(host, method, endpoint, secret, lan.network)
             if (body != null) {
                 rememberHost(context, host)
                 return body
             }
         }
-        val prefix = localIpv4()?.substringBeforeLast('.') ?: return null
-        if (!PcLanGate.allowsScan(prefix)) return null
-        val hit = scanSubnet(prefix, network)
+        val prefix = lan.prefix ?: return null
+        if (!PcLanGate.allowsScan(context, prefix)) return null
+        val hit = scanSubnet(prefix, lan.network)
         if (hit == null) {
-            PcLanGate.noteScanFailure(prefix)
+            PcLanGate.noteScanFailure(context, prefix)
             Log.d(TAG, "Kein PC mit Port $API_PORT im Netz $prefix.0/24 gefunden")
             return null
         }
-        PcLanGate.noteReachable()
-        val body = call(hit, method, endpoint, secret, network)
+        PcLanGate.noteReachable(context)
+        val body = call(hit, method, endpoint, secret, lan.network)
         if (body != null) rememberHost(context, hit)
         return body
     }
@@ -260,87 +258,13 @@ object PcUsageClient {
         null
     }
 
-    @Suppress("DEPRECATION")
-    private fun lanNetwork(context: Context, waitMs: Long = LAN_WAIT_MS): Network? {
-        return try {
-            val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-                ?: return null
-            val started = SystemClock.elapsedRealtime()
-            var deadline = started + waitMs
-            var found: Network? = null
-            search@ while (true) {
-                val active = manager.activeNetwork
-                val activeCaps = active?.let { manager.getNetworkCapabilities(it) }
-                if (active != null && activeCaps != null && isLanTransport(activeCaps)) {
-                    found = active
-                    break@search
-                }
-                val candidate = manager.allNetworks.firstOrNull { candidate ->
-                    val caps = manager.getNetworkCapabilities(candidate) ?: return@firstOrNull false
-                    caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
-                        caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
-                }
-                if (candidate != null) {
-                    found = candidate
-                    break@search
-                }
-                if (activeCaps != null && activeCaps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) {
-                    deadline = started + CELLULAR_WAIT_MS
-                }
-                if (SystemClock.elapsedRealtime() >= deadline) break@search
-                SystemClock.sleep(LAN_POLL_MS)
-            }
-            found
-        } catch (_: Exception) {
-            null
-        }
-    }
-
-    private fun isLanTransport(capabilities: NetworkCapabilities): Boolean =
-        capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN) ||
-            capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
-            capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
-
     private fun priorityHosts(context: Context): List<String> {
         val remembered = knownHost(context)
         val runtime = runCatching { laptopIp }.getOrNull().orEmpty()
-        if (runtime.isNotBlank() && runtime != remembered) rememberHost(context, runtime)
+        if (runtime.isNotBlank() && runtime != remembered) storeHost(context, runtime)
         return listOf(remembered, runtime)
             .filter { it.isNotBlank() && it.count { char -> char == '.' } == 3 }
             .distinct()
-    }
-
-    private fun localIpv4(): String? {
-        val interfaces = NetworkInterface.getNetworkInterfaces() ?: return null
-        val candidates = mutableListOf<Pair<String, String>>()
-        while (interfaces.hasMoreElements()) {
-            val candidate = interfaces.nextElement() ?: continue
-            val name = candidate.name.orEmpty()
-            val addresses = candidate.inetAddresses ?: continue
-            while (addresses.hasMoreElements()) {
-                val address = addresses.nextElement()
-                if (address is java.net.Inet4Address && !address.isLoopbackAddress &&
-                    !address.isLinkLocalAddress
-                ) {
-                    val host = address.hostAddress ?: continue
-                    if (isPrivateIpv4(host)) candidates.add(name to host)
-                }
-            }
-        }
-        val preferred = candidates.firstOrNull { [name, _] ->
-            name.startsWith("wlan") || name.startsWith("eth")
-        }
-        return (preferred ?: candidates.firstOrNull())?.second
-    }
-
-    private fun isPrivateIpv4(host: String): Boolean {
-        val octets = host.split('.').mapNotNull { it.toIntOrNull() }
-        return octets.size == 4 && when {
-            octets[0] == 192 && octets[1] == 168 -> true
-            octets[0] == 10 -> true
-            octets[0] == 172 && octets[1] in 16..31 -> true
-            else -> false
-        }
     }
 
     private fun scanSubnet(prefix: String, network: Network?): String? {
