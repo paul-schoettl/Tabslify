@@ -512,10 +512,19 @@ class QuietHoursNotificationService : Service() {
             }
         }
 
-        fun recover(context: Context) {
+        private fun isMonitorNotificationActive(context: Context): Boolean = try {
+            context.getSystemService(NotificationManager::class.java)
+                ?.activeNotifications
+                ?.any { it.id == NOTIFICATION_ID } == true
+        } catch (_: Exception) {
+            false
+        }
+
+        fun recover(context: Context, onlyIfMissing: Boolean = false) {
             if (!isEnabled(context) || !canNotify(context)) return
             val app = context.applicationContext
             if (isRunning) {
+                if (onlyIfMissing && isMonitorNotificationActive(app)) return
                 try {
                     app.startService(
                         Intent(app, QuietHoursNotificationService::class.java).apply {

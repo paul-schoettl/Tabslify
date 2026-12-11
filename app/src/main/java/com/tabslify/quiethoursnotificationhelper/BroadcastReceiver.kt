@@ -64,7 +64,7 @@ class QuietHoursAlarmReceiver : BroadcastReceiver() {
 class QhnsWatchdogReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         QuietHoursNotificationService.scheduleWatchdog(context)
-        QuietHoursNotificationService.recover(context)
+        QuietHoursNotificationService.recover(context, onlyIfMissing = true)
     }
 }
 
