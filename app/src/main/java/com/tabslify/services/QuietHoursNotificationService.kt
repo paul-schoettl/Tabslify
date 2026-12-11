@@ -768,7 +768,7 @@ class QuietHoursNotificationService : Service() {
         handler.post(checkRunnable)
         startWidgetRefresh(this)
         schedulePeriodicCleanup(this)
-        scheduleSyncTriggerWorker(this)
+        cancelLegacySyncTriggerWork(this)
         DailyDigestScheduler.schedule(this)
         restoreSyncIfNeeded(this)
         startTriggerListenerIfHomeWifi(this)
@@ -846,16 +846,10 @@ class QuietHoursNotificationService : Service() {
         )
     }
 
-    private fun scheduleSyncTriggerWorker(context: Context) {
-        val work = PeriodicWorkRequestBuilder<com.tabslify.quiethoursnotificationhelper.SyncTriggerWorker>(
-            15, TimeUnit.MINUTES
-        ).build()
-
-        WorkManager.getInstance(context).enqueueUniquePeriodicWork(
-            "sync_trigger_check",
-            ExistingPeriodicWorkPolicy.KEEP,
-            work
-        )
+    private fun cancelLegacySyncTriggerWork(context: Context) {
+        runCatching {
+            WorkManager.getInstance(context).cancelUniqueWork("sync_trigger_check")
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
