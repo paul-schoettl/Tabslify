@@ -73,6 +73,17 @@ class CommandCodeUsageWidget : AppWidgetProvider() {
                 ShutterWidgetMoveWorker.enqueue(app, HandyLampClient.ShutterMove.DOWN)
             }
 
+            ACTION_MORNING_TOGGLE -> {
+                val plan = MorningPlanStore.cached(app)
+                val target = MorningPlanStore.targetDate().toString()
+                if (plan != null && plan.date == target) {
+                    val current = MorningPlanStore.optimisticSkip(app, plan) ?: plan.skip
+                    MorningPlanStore.markOptimistic(app, plan.date, !current)
+                    CommandCodeWidgetRenderer.pushCurrent(app)
+                    MorningToggleWorker.enqueue(app)
+                }
+            }
+
             else -> super.onReceive(context, intent)
         }
     }
@@ -83,6 +94,7 @@ class CommandCodeUsageWidget : AppWidgetProvider() {
         const val ACTION_HOSE_TOGGLE = "com.tabslify.widget.HOSE_TOGGLE"
         const val ACTION_SHUTTER_UP = "com.tabslify.widget.SHUTTER_UP"
         const val ACTION_SHUTTER_DOWN = "com.tabslify.widget.SHUTTER_DOWN"
+        const val ACTION_MORNING_TOGGLE = "com.tabslify.widget.MORNING_TOGGLE"
 
         fun updateAll(context: Context) {
             if (!prvt()) return
