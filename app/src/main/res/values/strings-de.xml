@@ -3059,6 +3059,13 @@
     <string name="home_bar_widget_eta_h_min">%1$dh %2$dmin</string>
     <string name="home_bar_widget_eta_min">%1$d min</string>
     <string name="home_bar_widget_charging_eta">~%1$s bis 95 %%</string>
+    <string name="morning_widget_label_morning">morgen</string>
+    <string name="morning_widget_label_today">heute</string>
+    <string name="morning_widget_label_off">aus</string>
+    <string name="morning_widget_unavailable">–</string>
+    <string name="morning_widget_description">Morgenroutine %1$s, %2$s</string>
+    <string name="morning_widget_description_off">Morgenroutine %1$s ist für diesen Tag abgeschaltet</string>
+    <string name="morning_widget_description_unavailable">Morgenroutine unbekannt</string>
     <string name="stream_hinweis">Bild und Steuerung direkt vom PC, ohne RDP-Anmeldung.</string>
     <string name="stream_profil">Profil</string>
     <string name="stream_name">Name</string>
