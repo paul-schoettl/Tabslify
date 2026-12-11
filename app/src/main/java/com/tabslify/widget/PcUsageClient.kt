@@ -167,13 +167,19 @@ object PcUsageClient {
     }
 
     private suspend fun directOneAndOne(context: Context): OneAndOneSnapshot? {
+        if (OneAndOneSession.inCooldown(context)) return null
         val credentials = OneAndOneSession.load(context) ?: return null
         return runCatching { OneAndOneApi.fetch(credentials) }
             .onSuccess {
+                OneAndOneSession.clearCooldown(context)
                 LogThrottle.recovered(TAG, "oneandone-direct", "1&1 direkt wieder erreichbar")
             }
-            .onFailure {
-                LogThrottle.warn(TAG, "oneandone-direct", "1&1 direkt fehlgeschlagen: ${it.message}")
+            .onFailure { error ->
+                if (error is OneAndOneApi.Expired) {
+                    OneAndOneSession.noteExpired(context)
+                } else {
+                    LogThrottle.warn(TAG, "oneandone-direct", "1&1 direkt fehlgeschlagen: ${error.message}")
+                }
             }
             .getOrNull()
     }
