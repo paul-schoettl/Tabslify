@@ -43,6 +43,8 @@ object CommandCodeUsageRepository {
     private const val PREFS = "commandcode_usage"
     private const val KEY_COOKIE = "cookie"
     private const val KEY_COOKIE_FROM_PC = "cookie_from_pc"
+    private const val KEY_DEAD_UNTIL = "account_dead_until."
+    private const val DEAD_COOLDOWN_MS = 30 * 60_000L
     private const val CREDITS_URL = "https://api.commandcode.ai/internal/billing/credits"
     private const val SUBSCRIPTIONS_URL =
         "https://api.commandcode.ai/internal/billing/subscriptions?withPending=true"
@@ -62,10 +64,27 @@ object CommandCodeUsageRepository {
         "teams-pro" to 40.0
     )
 
-    suspend fun loadAccounts(context: Context): List<AccountUsage> = withContext(Dispatchers.IO) {
-        val accounts = resolveAccounts(context)
-        val offline = fetchOfflineRanges()
-        accounts.map { account -> loadAccount(context, account, offline) }
+    suspend fun loadAccounts(context: Context, force: Boolean = false): List<AccountUsage> =
+        withContext(Dispatchers.IO) {
+            val accounts = resolveAccounts(context)
+            val offline = fetchOfflineRanges()
+            accounts.map { account -> loadAccount(context, account, offline, force) }
+        }
+
+    private fun deadUntil(context: Context, account: String): Long =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getLong(KEY_DEAD_UNTIL + account, 0L)
+
+    private fun markDead(context: Context, account: String) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
+            putLong(KEY_DEAD_UNTIL + account, System.currentTimeMillis() + DEAD_COOLDOWN_MS)
+        }
+    }
+
+    private fun clearDead(context: Context, account: String) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (!prefs.contains(KEY_DEAD_UNTIL + account)) return
+        prefs.edit { remove(KEY_DEAD_UNTIL + account) }
     }
 
     private suspend fun resolveAccounts(context: Context): List<String> {
@@ -79,8 +98,18 @@ object CommandCodeUsageRepository {
     private suspend fun loadAccount(
         context: Context,
         account: String,
-        offline: List<Pair<Long, Long>>
+        offline: List<Pair<Long, Long>>,
+        force: Boolean
     ): AccountUsage = coroutineScope {
+        if (!force && deadUntil(context, account) > System.currentTimeMillis()) {
+            return@coroutineScope AccountUsage(
+                account,
+                null,
+                null,
+                missing = false,
+                expired = true
+            )
+        }
         var cookie = readCookie(context, account)
         if (cookie.isEmpty() || !cookieIsFromPc(context, account)) {
             val fresh = refreshCookie(context, account)
@@ -98,10 +127,13 @@ object CommandCodeUsageRepository {
             }
         }
         try {
-            AccountUsage(account, fetchUsage(cookie, offline), null, missing = false, expired = false)
+            val usage = fetchUsage(cookie, offline)
+            clearDead(context, account)
+            AccountUsage(account, usage, null, missing = false, expired = false)
         } catch (expired: CookieExpiredException) {
             val refreshed = refreshCookie(context, account, forceRefresh = true)
             if (refreshed.isEmpty() || refreshed == cookie) {
+                markDead(context, account)
                 AccountUsage(account, null, expired.message, missing = false, expired = true)
             } else {
                 markCookieFromPc(context, account)
@@ -109,14 +141,17 @@ object CommandCodeUsageRepository {
                 runCatching { fetchUsage(refreshed, offline) }
                     .fold(
                         onSuccess = { usage ->
+                            clearDead(context, account)
                             AccountUsage(account, usage, null, missing = false, expired = false)
                         },
                         onFailure = { cause ->
+                            markDead(context, account)
                             AccountUsage(account, null, cause.message, missing = false, expired = false)
                         }
                     )
             }
         } catch (blocked: CommandCodeBlockedException) {
+            markDead(context, account)
             AccountUsage(account, null, blocked.message, missing = false, expired = false, blocked = true)
         } catch (e: Exception) {
             AccountUsage(account, null, e.message, missing = false, expired = false)
