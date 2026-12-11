@@ -11,6 +11,7 @@ import android.widget.RemoteViews
 import androidx.core.content.edit
 import com.tabslify.R
 import com.tabslify.core.logging.Log
+import java.time.LocalTime
 import java.util.Locale
 import kotlin.math.abs
 
@@ -99,6 +100,7 @@ object CommandCodeWidgetRenderer {
 
         applyRings(context, views, snapshot)
         applyFooter(context, views, footer)
+        applyMorning(context, views)
         return views
     }
 
@@ -262,6 +264,60 @@ object CommandCodeWidgetRenderer {
         push(context, render(context, WidgetSnapshotStore.read(context)))
     }
 
+    private fun applyMorning(context: Context, views: RemoteViews) {
+        if (!MorningPlanStore.isVisible()) {
+            views.setViewVisibility(R.id.home_bar_morning, View.GONE)
+            return
+        }
+        val plan = MorningPlanStore.cached(context)
+            ?.takeIf { it.date == MorningPlanStore.targetDate().toString() }
+        if (plan != null && MorningPlanStore.isFinished(plan)) {
+            views.setViewVisibility(R.id.home_bar_morning, View.GONE)
+            return
+        }
+        views.setViewVisibility(R.id.home_bar_morning, View.VISIBLE)
+        if (plan == null) {
+            views.setTextViewText(R.id.morning_widget_time, context.getString(R.string.morning_widget_unavailable))
+            views.setTextViewText(R.id.morning_widget_label, "")
+            views.setContentDescription(
+                R.id.home_bar_morning,
+                context.getString(R.string.morning_widget_description_unavailable)
+            )
+            views.setOnClickPendingIntent(R.id.home_bar_morning, morningPendingIntent(context))
+            return
+        }
+        val optimistic = MorningPlanStore.optimisticSkip(context, plan)
+        val skipped = optimistic ?: plan.skip
+        views.setTextViewText(R.id.morning_widget_time, MorningPlanStore.timePair(plan))
+        val label = when {
+            skipped -> context.getString(R.string.morning_widget_label_off)
+            MorningPlanStore.isForToday() -> context.getString(R.string.morning_widget_label_today)
+            else -> context.getString(R.string.morning_widget_label_morning)
+        }
+        views.setTextViewText(R.id.morning_widget_label, label)
+        views.setFloat(
+            R.id.morning_widget_time,
+            "setAlpha",
+            if (optimistic != null) PENDING_ALPHA / 255f else 1f
+        )
+        views.setFloat(
+            R.id.morning_widget_label,
+            "setAlpha",
+            if (skipped) PENDING_ALPHA / 255f else 1f
+        )
+        val description = if (skipped) {
+            context.getString(R.string.morning_widget_description_off, MorningPlanStore.timePair(plan))
+        } else {
+            context.getString(
+                R.string.morning_widget_description,
+                MorningPlanStore.timePair(plan),
+                label
+            )
+        }
+        views.setContentDescription(R.id.home_bar_morning, description)
+        views.setOnClickPendingIntent(R.id.home_bar_morning, morningPendingIntent(context))
+    }
+
     private fun applyFooter(context: Context, views: RemoteViews, footer: String?) {
         val text = footer ?: footerText(context, readChargeEstimateFast(context))
         val labelsVisible = text == null
@@ -331,6 +387,15 @@ object CommandCodeWidgetRenderer {
             context,
             3,
             Intent(context, CommandCodeUsageWidget::class.java).setAction(CommandCodeUsageWidget.ACTION_SHUTTER_UP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+
+    private fun morningPendingIntent(context: Context): PendingIntent =
+        PendingIntent.getBroadcast(
+            context,
+            5,
+            Intent(context, CommandCodeUsageWidget::class.java)
+                .setAction(CommandCodeUsageWidget.ACTION_MORNING_TOGGLE),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
