@@ -7,7 +7,6 @@ import android.content.Context.MODE_PRIVATE
 import android.content.Intent
 import com.tabslify.core.objects.prvt
 import com.tabslify.quiethoursnotificationhelper.DailyDigestScheduler
-import com.tabslify.services.BlockedNotificationReceiver
 import com.tabslify.services.QuietHoursNotificationService
 import com.tabslify.services.QuietHoursNotificationService.Companion.schedulePodcastCheck
 import com.tabslify.tabs.exploretab.ExploreLocationTracker
@@ -61,7 +60,6 @@ class BootReceiver : BroadcastReceiver() {
         try {
             schedulePodcastCheck(context)
             QuietHoursNotificationService.scheduleWatchdog(context)
-            BlockedNotificationReceiver.rescheduleAlarmFrom(context)
         } catch (_: Exception) {
         }
     }

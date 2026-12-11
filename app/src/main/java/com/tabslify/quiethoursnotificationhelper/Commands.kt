@@ -182,36 +182,6 @@ private fun getAvailableCommands(context: Context): List<Command> {
             ).forEach { it.mkdirs() }
         },
         Command(
-            name = "whatsapp",
-            aliases = listOf("wh", "wa", "messages", "msg", "nachrichten"),
-            description = context.getString(R.string.qh_cmd_desc_whatsapp)
-        ) {
-            showUnreadMessages(context)
-        },
-        // Ausgeblendet in public version:
-        Command(
-            name = "t",
-            aliases = listOf(),
-            description = context.getString(R.string.qh_cmd_desc_whatsapp)
-        ) {
-
-
-//            val intent = Intent(context, QuietHoursNotificationService::class.java).apply {
-//                action = ACTION_SCHOOL_DAY_SUMMARY
-//            }
-//            val pending = PendingIntent.getService(
-//                context, 9001, intent,
-//                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-//            )
-//
-//            pending.send()
-        },
-        Command(
-            name = "ai",
-            aliases = listOf("aichat", "aiChat", "geminiChat", "gm", "newai", "newaichat", "na", "gemini"),
-            description = context.getString(R.string.qh_cmd_desc_ai)
-        ) {},
-        Command(
             name = "music",
             aliases = listOf("m", "play", "player", "musik"),
             description = context.getString(R.string.qh_cmd_desc_music)
@@ -270,13 +240,6 @@ private fun getAvailableCommands(context: Context): List<Command> {
             clearPodcastQueue(context)
         },
         Command(
-            name = "voice",
-            aliases = listOf("v", "voicenote", "sprachnachricht", "audio"),
-            description = context.getString(R.string.qh_cmd_desc_voice)
-        ) {
-            if (prvt()) playLatestVoiceNote("Manual Command", context)
-        },
-        Command(
             name = "record",
             aliases = listOf("rec", "aufnahme", "audiorec", "recording"),
             description = context.getString(R.string.qh_cmd_desc_record)
@@ -308,17 +271,6 @@ private fun getAvailableCommands(context: Context): List<Command> {
             }
         },
         Command(
-            name = "message",
-            aliases = listOf("send", "senden", "write", "schreiben"),
-            description = context.getString(R.string.qh_cmd_desc_message)
-        ) {
-            showSimpleNotificationExtern(
-                context.getString(R.string.qh_cmd_title_usage),
-                context.getString(R.string.qh_cmd_help_message),
-                context = context
-            )
-        },
-        Command(
             name = "stopmediaplayer",
             aliases = listOf("stopm", "mediaplayerstop", "sm"),
             description = context.getString(R.string.qh_cmd_desc_stopmediaplayer)
@@ -345,13 +297,6 @@ private fun getAvailableCommands(context: Context): List<Command> {
             )
         },
         Command(
-            name = "extract",
-            aliases = listOf("e", "ex", "extrahieren"),
-            description = context.getString(R.string.qh_cmd_desc_extract)
-        ) {
-            extractLastMessage(context)
-        },
-        Command(
             name = "gallerie",
             aliases = listOf("gal", "g", "gallery"),
             description = context.getString(R.string.qh_cmd_desc_gallerie)
@@ -363,14 +308,6 @@ private fun getAvailableCommands(context: Context): List<Command> {
             aliases = listOf("set", "dt", "setdr"),
             description = context.getString(R.string.qh_cmd_desc_setdowntime)
         ) {},
-        // Ausgeblendet in public version:
-        Command(
-            name = "friendmessages",
-            aliases = listOf("fm", "friendmsgs", "lastmsgs", "friend"),
-            description = context.getString(R.string.qh_cmd_desc_friendmessages)
-        ) {
-            showLastFriendMessages(context)
-        },
         Command(
             name = "sound",
             aliases = listOf("vibrate", "vib", "ton", "sound", "silent", "s"),
@@ -839,17 +776,6 @@ fun executeCommand(commandText: String, context: Context) {
     val argument = if (parts.size > 1) parts[1] else null
 
     when (commandInput) {
-        "geminichat", "ai", "aichat", "gm", "newai", "newaichat", "na", "gemini" -> {
-            val name = if (parts.size > 1) {
-                commandText.substringAfter(" ", "").trim().ifEmpty { null }
-            } else {
-                null
-            }
-            val isNew = commandInput in listOf("newai", "newaichat", "na")
-            createGeminiChat(name, context, isNew)
-            return
-        }
-
         "record", "rec", "aufnahme", "audiorec", "recording" -> {
             if (argument != null) {
                 when (argument.lowercase()) {
@@ -1770,8 +1696,7 @@ fun executeCommand(commandText: String, context: Context) {
 
     val commands = getAvailableCommands(context).filter { cmd ->
         prvt() || (
-                cmd.name != "t" && cmd.name != "friendmessages" && cmd.name != "whatsapp" &&
-                        cmd.name != "tb" && cmd.name != "bitwarden" &&
+                cmd.name != "tb" && cmd.name != "bitwarden" &&
                         cmd.name != "errors" && cmd.name != "bahn" && cmd.name != "Other" &&
                         cmd.name != "spotify" && cmd.name != "exportprefs"
                 )
@@ -1834,8 +1759,7 @@ fun executeCommand(commandText: String, context: Context) {
 private fun showAvailableCommands(context: Context) {
     val commands = getAvailableCommands(context).filter { cmd ->
         prvt() || (
-                cmd.name != "t" && cmd.name != "friendmessages" && cmd.name != "whatsapp" &&
-                        cmd.name != "tb" && cmd.name != "bitwarden" &&
+                cmd.name != "tb" && cmd.name != "bitwarden" &&
                         cmd.name != "errors" && cmd.name != "bahn" && cmd.name != "Other" &&
                         cmd.name != "spotify" && cmd.name != "exportprefs"
                 )

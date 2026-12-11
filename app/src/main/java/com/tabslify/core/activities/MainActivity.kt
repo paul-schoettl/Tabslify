@@ -39,7 +39,6 @@ import com.tabslify.core.ui.SharedViewModel
 import com.tabslify.core.ui.TextPrimary
 import com.tabslify.core.ui.Typography
 import com.tabslify.core.update.ApkUpdater
-import com.tabslify.inactive.ChatService
 import com.tabslify.services.QuietHoursNotificationService
 import com.tabslify.tabs.pendingApkmUri
 import com.tabslify.tabs.tiktok.TikTokPushStore
@@ -113,7 +112,6 @@ class MainActivity : FragmentActivity() {
             Config.requestAllDeclaredRuntimePermissions(this, launcher)
         }
 
-        val appPrefs = getSharedPreferences("app_prefs", MODE_PRIVATE)
         if (QuietHoursNotificationService.isEnabled(this)) {
             runCatching { QuietHoursNotificationService.ensureRunning(this) }.onFailure {
                 Log.w("MainActivity", "QHNS konnte nicht gestartet werden: ${it.message}", it)
@@ -129,14 +127,6 @@ class MainActivity : FragmentActivity() {
                 runCatching { com.tabslify.services.MediaPlayerService.startMusicService(this) }.onFailure {
                     Log.w("MainActivity", "Medienwiedergabe konnte nicht fortgesetzt werden: ${it.message}", it)
                 }
-            }
-
-            val masterEnabled = appPrefs.getBoolean("services_master", true)
-            if (masterEnabled) {
-                runCatching { ChatService.startService(this) }.onFailure {
-                    Log.w("MainActivity", "Chat-Dienst konnte nicht gestartet werden: ${it.message}", it)
-                }
-
             }
         }
 

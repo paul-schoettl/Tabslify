@@ -212,7 +212,7 @@
     <string name="alle_hintergrundaktivitaten">Alle Hintergrundaktivitäten</string> <!-- app/src/main/java/com/tabslify/core/ui/LandingPage.kt:1575 -->
     <string name="einzelne_dienste">Einzelne Dienste</string> <!-- app/src/main/java/com/tabslify/core/ui/LandingPage.kt:1602 -->
     <string name="alles_rund_um_commands">Alles rund um Commands</string> <!-- app/src/main/java/com/tabslify/core/ui/LandingPage.kt:1624 -->
-    <string name="verarbeitet_eingehende_whatsapps">Verarbeitet eingehende WhatsApps</string> <!-- app/src/main/java/com/tabslify/core/ui/LandingPage.kt:1629 -->
+    <string name="verarbeitet_eingehende_whatsapps">Leitet Benachrichtigungen an den PC weiter</string> <!-- app/src/main/java/com/tabslify/core/ui/LandingPage.kt:1629 -->
     <string name="verfolgt_ladevorgange_fur_ladedauer_schatzungen">Verfolgt Ladevorgänge für Ladedauer-Schätzungen</string> <!-- app/src/main/java/com/tabslify/core/ui/LandingPage.kt:1634 -->
     <string name="hintergrund_aufzeichnung_der_batteriedaten">Hintergrund-Aufzeichnung der Batteriedaten</string> <!-- app/src/main/java/com/tabslify/core/ui/LandingPage.kt:1639 -->
     <string name="keine_benachrichtigungsberechtigung">⚠️ Keine Benachrichtigungsberechtigung!</string> <!-- app/src/main/java/com/tabslify/core/ui/LandingPage.kt:1662 -->
@@ -230,7 +230,7 @@
     <string name="service_master_title">Hintergrunddienste</string>
     <string name="service_master_desc">Steuert alle Hintergrunddienste auf einmal. Einzelschalter darunter bleiben erhalten.</string>
     <string name="service_qhns_title">Quiet Hours &amp; Kommandos</string>
-    <string name="service_whatsapp_title">WhatsApp-Benachrichtigungen</string>
+    <string name="service_whatsapp_title">Benachrichtigungsweiterleitung</string>
     <string name="service_cloud_backup_desc">Sichert Einstellungen verschlüsselt in der Cloud. Standardmäßig aus.</string>
     <string name="service_live_traffic_title">Live-Traffic</string>
     <string name="service_live_traffic_desc">Zeigt den aktuellen Datenverkehr in den Einstellungen. Nur zur Diagnose.</string>
@@ -359,33 +359,6 @@
     <string name="uberspringen">Überspringen</string> <!-- app/src/main/java/com/tabslify/core/ui/WelcomeOnboarding.kt:232 -->
     <string name="los_geht_s">Los geht\'s</string> <!-- app/src/main/java/com/tabslify/core/ui/WelcomeOnboarding.kt:269 -->
     <string name="weiter">Weiter</string> <!-- app/src/main/java/com/tabslify/core/ui/WelcomeOnboarding.kt:269 | VoiceNote.kt:248 | Mediaplayerservice.kt:1983 | VocabTab.kt:1191 -->
-    <!-- app/src/main/java/com/tabslify/inactive/ChatService.kt:101  ||  %1$s=notificationId -->
-    <!-- app/src/main/java/com/tabslify/inactive/ChatService.kt:192 -->
-    <!-- app/src/main/java/com/tabslify/inactive/ChatService.kt:209 -->
-    <!-- app/src/main/java/com/tabslify/inactive/ChatService.kt:229 -->
-    <!-- app/src/main/java/com/tabslify/inactive/ChatService.kt:246 -->
-    <!-- app/src/main/java/com/tabslify/inactive/ChatService.kt:247 -->
-    <!-- app/src/main/java/com/tabslify/inactive/ChatService.kt:253 -->
-    <!-- app/src/main/java/com/tabslify/inactive/ChatService.kt:295  ||  %1$s=dateTime, %2$s=msg.sender_id, %3$s=msg.content -->
-    <!-- app/src/main/java/com/tabslify/inactive/ChatService.kt:300 -->
-    <plurals name="nachrichten"> <!-- app/src/main/java/com/tabslify/inactive/ChatService.kt:301 | Functions.kt:112  ||  %1$s=messageHistory.size -->
-        <item quantity="one">%1$d Nachricht</item>
-        <item quantity="other">%1$d Nachrichten</item>
-    </plurals>
-    <!-- app/src/main/java/com/tabslify/inactive/ChatService.kt:304 -->
-    <!-- app/src/main/java/com/tabslify/inactive/ChatService.kt:319 -->
-    <!-- app/src/main/java/com/tabslify/inactive/ChatService.kt:351  ||  %1$s=message.content -->
-    <!-- app/src/main/java/com/tabslify/inactive/ChatService.kt:369 -->
-    <!-- app/src/main/java/com/tabslify/inactive/ChatService.kt:380  ||  %1$s=REALTIME_SETUP_TIMEOUT_MS -->
-    <!-- app/src/main/java/com/tabslify/inactive/ChatService.kt:383 -->
-    <!-- app/src/main/java/com/tabslify/inactive/ChatService.kt:387 -->
-    <!-- app/src/main/java/com/tabslify/inactive/ChatService.kt:396 | Messages.kt:69 -->
-    <!-- app/src/main/java/com/tabslify/inactive/ChatService.kt:413 | Messages.kt:67 -->
-    <!-- app/src/main/java/com/tabslify/inactive/ChatService.kt:456  ||  %1$s=content -->
-    <!-- app/src/main/java/com/tabslify/inactive/ChatService.kt:459 -->
-    <!-- app/src/main/java/com/tabslify/inactive/ChatService.kt:469 -->
-    <!-- app/src/main/java/com/tabslify/inactive/ChatService.kt:471 -->
-    <!-- app/src/main/java/com/tabslify/inactive/ChatService.kt:475 -->
     <!-- app/src/main/java/com/tabslify/privatetabslifyapp/Helpers.kt:235 -->
     <!-- app/src/main/java/com/tabslify/privatetabslifyapp/Helpers.kt:249 -->
     <string name="min_bis_85">~%1$s min bis 85%%</string> <!-- app/src/main/java/com/tabslify/quicksettingsfunctions/Batterychart.kt:252  ||  %1$s=it -->
@@ -684,18 +657,6 @@
     <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/Commands.kt:2029  ||  %1$s=stationName, %2$s=destination, %3$s=departureTime, %4$s=targetDepartureTime, %5$s=platform, %6$s=statusText -->
     <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/Commands.kt:2035 -->
     <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/Commands.kt:2049  ||  %1$s=h, %2$s=m -->
-    <string name="lade_nachrichten">📨 Lade Nachrichten…</string> <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/Functions.kt:36 -->
-    <string name="rufe_letzte_nachrichten_von_friend">Rufe letzte Nachrichten von friend ab</string> <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/Functions.kt:37 -->
-    <string name="keine_nachrichten">📭 Keine Nachrichten</string> <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/Functions.kt:61 -->
-    <string name="keine_nachrichten_von_friend_gefunden">Keine Nachrichten von friend gefunden</string> <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/Functions.kt:62 -->
-    <string name="nachrichten_konnten_nicht_geladen_werden">Nachrichten konnten nicht geladen werden: %1$s</string> <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/Functions.kt:77  ||  %1$s=e.message -->
-    <string name="str_3">🕐 %1$s\n%2$s</string> <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/Functions.kt:101  ||  %1$s=timeStr, %2$s=msg.content -->
-    <plurals name="letzte_nachrichten_von_friend"> <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/Functions.kt:106  ||  %1$s=messages.size -->
-        <item quantity="one">💬 Letzte %1$d Nachricht von friend</item>
-        <item quantity="other">💬 Letzte %1$d Nachrichten von friend</item>
-    </plurals>
-    <string name="chat_verlauf_mit_friend">💬 Chat-Verlauf mit friend</string> <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/Functions.kt:111 -->
-    <string name="benachrichtigung_konnte_nicht_angezeigt_werden">Benachrichtigung konnte nicht angezeigt werden: %1$s</string> <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/Functions.kt:127  ||  %1$s=e.message -->
     <string name="keine_berechtigung">❌ Keine Berechtigung</string> <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/Functions.kt:140 -->
     <string name="write_settings_berechtigung_fehlt_aktiviere">WRITE_SETTINGS Berechtigung fehlt. Aktiviere sie manuell.</string> <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/Functions.kt:141 -->
     <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/Functions.kt:164 -->
@@ -752,42 +713,6 @@
     <string name="galerie_konnte_nicht_angezeigt_werden">Galerie konnte nicht angezeigt werden: %1$s</string> <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/Gallery.kt:552  ||  %1$s=e.message -->
     <string name="galerie_leer_2">❌ Galerie leer</string> <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/Gallery.kt:562 | Gallery.kt:577 -->
     <string name="keine_bilder_zum_anzeigen">Keine Bilder zum Anzeigen</string> <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/Gallery.kt:563 | Gallery.kt:578 -->
-    <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/Messages.kt:42 -->
-    <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/Messages.kt:121 | Messages.kt:159 | Messages.kt:172 | Messages.kt:419 -->
-    <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/Messages.kt:123 | Messages.kt:128  ||  %1$s=sourceLabel, %2$s=displayName, %3$s=partNum, %4$s=parts.size -->
-    <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/Messages.kt:136 -->
-    <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/Messages.kt:161  ||  %1$s=sourceLabel, %2$s=displayName -->
-    <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/Messages.kt:188 | Messages.kt:194 | Messages.kt:198 | Messages.kt:285 -->
-    <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/Messages.kt:188  ||  %1$s=e.message -->
-    <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/Messages.kt:194  ||  %1$s=sender -->
-    <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/Messages.kt:198  ||  %1$s=key -->
-    <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/Messages.kt:201 -->
-    <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/Messages.kt:205 -->
-    <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/Messages.kt:212 -->
-    <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/Messages.kt:213 -->
-    <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/Messages.kt:219 -->
-    <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/Messages.kt:271 -->
-    <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/Messages.kt:272 -->
-    <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/Messages.kt:286  ||  %1$s=key, %2$s=WhatsAppNotificationListener.replyActions.keys -->
-    <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/Messages.kt:289 -->
-    <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/Messages.kt:290  ||  %1$s=key -->
-    <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/Messages.kt:299  ||  %1$s=key -->
-    <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/Messages.kt:301 -->
-    <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/Messages.kt:302 -->
-    <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/Messages.kt:311  ||  %1$s=creatorPackage, %2$s=supported -->
-    <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/Messages.kt:314  ||  %1$s=replyData.pendingIntent.creatorPackage -->
-    <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/Messages.kt:316 -->
-    <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/Messages.kt:317  ||  %1$s=replyData.pendingIntent.creatorPackage -->
-    <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/Messages.kt:336  ||  %1$s=e.message -->
-    <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/Messages.kt:338 -->
-    <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/Messages.kt:362  ||  %1$s=e.message -->
-    <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/Messages.kt:390  ||  %1$s=title -->
-    <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/Messages.kt:402 -->
-    <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/Messages.kt:403 -->
-    <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/Messages.kt:421 -->
-    <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/Messages.kt:422  ||  %1$s=displayName, %2$s=timeText -->
-    <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/Messages.kt:425  ||  %1$s=displayName, %2$s=timeText, %3$s=msg.text -->
-    <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/Messages.kt:442  ||  %1$s=e.message -->
     <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/Notifications.kt:54 -->
     <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/Notifications.kt:54 -->
     <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/Notifications.kt:56 -->
@@ -842,25 +767,8 @@
     <string name="alle_podcasts_aus_der_warteschlange">Alle Podcasts aus der Warteschlange entfernt</string> <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/Podcast.kt:266 -->
     <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/Podcast.kt:272 -->
     <string name="queue_konnte_nicht_geleert_werden">Queue konnte nicht geleert werden</string> <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/Podcast.kt:275 -->
-    <string name="keine_sprachnachrichten">Keine Sprachnachrichten</string> <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/VoiceNote.kt:49 -->
-    <string name="keine_opus_dateien_gefunden">Keine .opus Dateien gefunden</string> <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/VoiceNote.kt:50 -->
-    <string name="sprachnachrichten_konnten_nicht_geladen_werden">Sprachnachrichten konnten nicht geladen werden</string> <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/VoiceNote.kt:63 -->
-    <string name="sprachnachricht_konnte_nicht_abgespielt_werden">Sprachnachricht konnte nicht abgespielt werden</string> <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/VoiceNote.kt:72 -->
-    <string name="ungultiger_index_2">Ungültiger Index</string> <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/VoiceNote.kt:83 -->
-    <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/VoiceNote.kt:104  ||  %1$s=what, %2$s=extra -->
-    <string name="fehler_beim_abspielen">Fehler beim Abspielen</string> <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/VoiceNote.kt:105 -->
-    <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/VoiceNote.kt:112  ||  %1$s=index -->
-    <string name="sprachnachricht_konnte_nicht_abgespielt_werden_2">Sprachnachricht konnte nicht abgespielt werden: %1$s</string> <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/VoiceNote.kt:115  ||  %1$s=e.message -->
-    <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/VoiceNote.kt:125 -->
-    <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/VoiceNote.kt:126  ||  %1$s=Environment.getExternalStorageDirectory() -->
-    <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/VoiceNote.kt:127 -->
-    <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/VoiceNote.kt:147 -->
-    <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/VoiceNote.kt:191 -->
-    <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/VoiceNote.kt:234 -->
     <string name="zuruck">Zurück</string> <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/VoiceNote.kt:242 | Mediaplayerservice.kt:1976 | HeiseNewsTab.kt:853 | NotesTab.kt:541 -->
-    <string name="stop">Stop</string> <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/VoiceNote.kt:245 -->
     <string name="play">Play</string> <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/VoiceNote.kt:245 | Mediaplayerservice.kt:2023 -->
-    <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/VoiceNote.kt:258 -->
     <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/WIFI_DIRECT.kt:241 -->
     <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/WIFI_DIRECT.kt:242  ||  %1$s=triggerJob?.isActive, %2$s=ip -->
     <!-- app/src/main/java/com/tabslify/quiethoursnotificationhelper/WIFI_DIRECT.kt:248 -->
@@ -1084,8 +992,6 @@
     <!-- app/src/main/java/com/tabslify/services/WhatsAppNotificationListener.kt:444  ||  %1$s=title, %2$s=sbn.key -->
     <!-- app/src/main/java/com/tabslify/services/WhatsAppNotificationListener.kt:446  ||  %1$s=e.message -->
     <!-- app/src/main/java/com/tabslify/services/WhatsAppNotificationListener.kt:479  ||  %1$s=cal.time -->
-    <string name="zuruckgehaltene_nachrichten">Zurückgehaltene Nachrichten</string> <!-- app/src/main/java/com/tabslify/services/WhatsAppNotificationListener.kt:497 -->
-    <string name="erhalten_um_zuruckgehalten">Erhalten um %1$s (zurückgehalten)</string> <!-- app/src/main/java/com/tabslify/services/WhatsAppNotificationListener.kt:514  ||  %1$s=timeStr -->
     <!-- app/src/main/java/com/tabslify/spotifydownloader_own/data/DownloadRepositoryImpl.kt:49 -->
     <!-- app/src/main/java/com/tabslify/spotifydownloader_own/data/DownloadRepositoryImpl.kt:83  ||  %1$s=response.status -->
     <!-- app/src/main/java/com/tabslify/spotifydownloader_own/data/DownloadRepositoryImpl.kt:91 -->
@@ -3312,8 +3218,6 @@
     <string name="herunterladen">Herunterladen</string>
     <string name="open_in_gallery">In Galerie öffnen</string>
     <string name="qh_cmd_desc_flo">MEDIA-Ordner einrichten</string>
-    <string name="qh_cmd_desc_whatsapp">Zeigt ungelesene Nachrichten</string>
-    <string name="qh_cmd_desc_ai">Erstellt einen neuen AI-Chat (ai [name optional])</string>
     <string name="qh_cmd_desc_music">Startet Musik Player</string>
     <string name="qh_cmd_desc_podcast">Startet PodcastPlayerServiceCompat</string>
     <string name="qh_cmd_desc_managepodcast">Zeigt alle vollendeten Podcasts als Notification</string>
@@ -3321,17 +3225,13 @@
     <string name="qh_cmd_desc_qadd">Fügt Podcast zur Queue hinzu (Syntax: qadd [nummer])</string>
     <string name="qh_cmd_desc_qremove">Entfernt Podcast aus Queue (Syntax: qremove [position])</string>
     <string name="qh_cmd_desc_qclear">Leert die komplette Queue</string>
-    <string name="qh_cmd_desc_voice">Spielt Voice Notes von WhatsApp ab</string>
     <string name="qh_cmd_desc_record">Startet/Stoppt Audioaufnahme (Syntax: record start|stop)</string>
     <string name="qh_cmd_desc_help">Zeigt alle verfügbaren Befehle</string>
     <string name="qh_cmd_desc_flashlevel">Setze Taschenlampen-Helligkeit (Syntax: flashlevel [1-max])</string>
-    <string name="qh_cmd_desc_message">Sendet Nachricht an gespeicherten Kontakt</string>
     <string name="qh_cmd_desc_stopmediaplayer">Stoppt Media Player Service</string>
     <string name="qh_cmd_desc_weather">Zeigt Wetter (Syntax: weather [0–2] [0–23])</string>
-    <string name="qh_cmd_desc_extract">Zeigt letzte WhatsApp Nachricht als separate Notification</string>
     <string name="qh_cmd_desc_gallerie">Zeigt Gallerie als nots</string>
     <string name="qh_cmd_desc_setdowntime">Lege Downtime für QuietHoursNotificationService fest (setdowntime [Stunde])</string>
-    <string name="qh_cmd_desc_friendmessages">Zeigt letzte 3 Nachrichten von friend</string>
     <string name="qh_cmd_desc_sound">Stellt Vibration/Ton ein (Syntax: sound [vibrate|silent|normal])</string>
     <string name="qh_cmd_desc_clearpodcasts">Löscht alle Podcast-Auswahl Notifications</string>
     <string name="qh_cmd_desc_tb">Lädt aktuelles Galeriebild zu Supabase hoch (Syntax: tb [dd.mm.yy] [name])</string>
@@ -3510,7 +3410,6 @@
     <string name="qh_cmd_help_spotify">Syntax: spotify [track-id]\nBeispiel: spotify 2iM4bRLB5uT7fd7QoAgT0X</string>
     <string name="qh_cmd_background_disabled_title">Hintergrund Aktivität deaktiviert</string>
     <string name="qh_cmd_background_disabled_text">Du hast die Hintergrundaktivität deaktviert</string>
-    <string name="qh_cmd_help_message">Syntax: message [deine nachricht]</string>
     <string name="qh_cmd_stop_player_failed">Media Player konnte nicht gestoppt werden: %1$s</string>
     <string name="qh_cmd_day_today">heute</string>
     <string name="qh_cmd_day_tomorrow">morgen</string>
@@ -3523,36 +3422,6 @@
     <string name="qh_cmd_status_on_time">✅ Pünktlich</string>
     <string name="qh_cmd_train_title">🚆 %1$s (%2$s)</string>
     <string name="qh_cmd_train_text">📍 %1$s → %2$s\n⏰ Abfahrt: %3$s Uhr (Plan %4$s)\n🚪 Gleis: %5$s\n%6$s</string>
-    <string name="qh_msg_reply_action">Antworten</string>
-    <string name="qh_msg_reply_label">Antwort</string>
-    <string name="qh_msg_me">Du</string>
-    <string name="qh_msg_part_title">%1$s · %2$s (Teil %3$d/%4$d)</string>
-    <string name="qh_msg_mark_read">Als gelesen markieren</string>
-    <string name="qh_msg_long_title">%1$s · Lange Nachricht von %2$s</string>
-    <plurals name="qh_msg_parts_count">
-        <item quantity="one">%1$d Teil</item>
-        <item quantity="other">%1$d Teile</item>
-    </plurals>
-    <string name="qh_msg_source_new">📨 Neu</string>
-    <string name="qh_msg_source_chat">💬 Chat</string>
-    <string name="qh_msg_no_unanswered">Keine unbeantworteten Nachrichten</string>
-    <string name="qh_msg_all_answered">Alle Nachrichten wurden beantwortet oder keine Daten verfügbar.</string>
-    <string name="qh_msg_source_unread">📋 Ungelesen</string>
-    <string name="qh_msg_chat_error_title">❌ Chat</string>
-    <string name="qh_msg_answer_failed">Antwort konnte nicht geladen werden.</string>
-    <string name="qh_msg_no_reply_data_title">⚠️ Kein replyData</string>
-    <string name="qh_msg_no_reply_data_text">Kein Eintrag in replyActions für: %1$s</string>
-    <string name="qh_msg_no_package_title">⚠️ Kein Package</string>
-    <string name="qh_msg_no_package_text">PendingIntent hat kein creatorPackage</string>
-    <string name="qh_msg_unsupported_title">⚠️ Nicht unterstützt</string>
-    <string name="qh_msg_unsupported_text">Messenger wird nicht unterstützt: %1$s</string>
-    <string name="qh_msg_send_failed">Nachricht konnte nicht gesendet werden</string>
-    <string name="qh_msg_gemini_created">Neuer Gemini-Chat \"%1$s\" erstellt. Antworte auf diese Nachricht, um zu schreiben.</string>
-    <string name="qh_msg_no_messages_title">❌ Keine Nachrichten</string>
-    <string name="qh_msg_no_messages_text">Keine Nachrichten verfügbar</string>
-    <string name="qh_msg_extracted_title">📋 Extrahierte Nachricht</string>
-    <string name="qh_msg_from_at">Von: %1$s um %2$s</string>
-    <string name="qh_msg_from_big">Von: %1$s\nZeit: %2$s\n\n%3$s</string>
     <string name="qh_notif_channel_quiet_monitor">Ruhezeiten Überwachung</string>
     <string name="qh_notif_channel_quiet_monitor_desc">Überwacht Ruhezeiten </string>
     <string name="qh_notif_channel_quiet_status">Ruhezeiten Status</string>
@@ -3560,15 +3429,8 @@
     <string name="qh_notif_channel_gallery_desc">Deine persönliche Galerie</string>
     <string name="qh_notif_channel_simple">Show Simple Notification</string>
     <string name="qh_notif_channel_simple_desc">Generelle Benachrichtigung</string>
-    <string name="qh_notif_channel_messages">Nachrichten</string>
-    <string name="qh_notif_channel_voice_player">Sprachnachrichten Player</string>
-    <string name="qh_notif_channel_voice_player_desc">Steuerung für WhatsApp Sprachnachrichten</string>
     <string name="qh_notif_channel_mail">AI Zusammenfassungen von E-Mails</string>
     <string name="qh_notif_channel_mail_desc">AI generierte Zusammenfassungen von E-Mails</string>
-    <string name="qh_notif_channel_chat_service">Chat Service</string>
-    <string name="qh_notif_channel_chat_service_desc">Hintergrund-Service für Chat-Nachrichten</string>
-    <string name="qh_notif_channel_chat_messages">Chat Nachrichten</string>
-    <string name="qh_notif_channel_chat_messages_desc">Benachrichtigungen für neue Chat-Nachrichten</string>
     <string name="qh_notif_channel_ai_questions">KI Fragen</string>
     <string name="qh_notif_channel_ai_questions_desc">Fragen von KI Agents mit Antwort direkt auf dem Handy</string>
     <string name="qh_notif_channel_tiktok_dm">TikTok Direktnachrichten</string>

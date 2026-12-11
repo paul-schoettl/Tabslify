@@ -19,7 +19,6 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.PixelFormat
 import android.hardware.camera2.CameraManager
-import android.media.MediaPlayer
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Environment
@@ -81,9 +80,6 @@ import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
-import androidx.work.Constraints
-import androidx.work.ExistingPeriodicWorkPolicy
-import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.tabslify.R
 import com.tabslify.core.activities.Tabslify.Companion.appScope
@@ -102,7 +98,6 @@ import com.tabslify.core.objects.Config.realDevice
 import com.tabslify.core.objects.prvt
 import com.tabslify.core.objects.tNotify
 import com.tabslify.core.ui.getDeviceName
-import com.tabslify.quiethoursnotificationhelper.CleanupWorker
 import com.tabslify.quiethoursnotificationhelper.DailyDigestScheduler
 import com.tabslify.quiethoursnotificationhelper.GalleryImage
 import com.tabslify.quiethoursnotificationhelper.QhnsWatchdogReceiver
@@ -114,26 +109,17 @@ import com.tabslify.quiethoursnotificationhelper.createNotificationChannel
 import com.tabslify.quiethoursnotificationhelper.deleteGalleryImage
 import com.tabslify.quiethoursnotificationhelper.ensureReadyForConnect
 import com.tabslify.quiethoursnotificationhelper.loadGalleryImages
-import com.tabslify.quiethoursnotificationhelper.markMessageAsRead
-import com.tabslify.quiethoursnotificationhelper.markReadReceiver
-import com.tabslify.quiethoursnotificationhelper.messageSentReceiver
 import com.tabslify.quiethoursnotificationhelper.notificationDismissReceiver
-import com.tabslify.quiethoursnotificationhelper.playLatestVoiceNote
-import com.tabslify.quiethoursnotificationhelper.playNextVoiceNote
-import com.tabslify.quiethoursnotificationhelper.playPreviousVoiceNote
 import com.tabslify.quiethoursnotificationhelper.restoreSyncIfNeeded
 import com.tabslify.quiethoursnotificationhelper.scheduleNextCheck
 import com.tabslify.quiethoursnotificationhelper.showDeleteConfirmation
 import com.tabslify.quiethoursnotificationhelper.showNextGalleryImage
 import com.tabslify.quiethoursnotificationhelper.showPreviousGalleryImage
-import com.tabslify.quiethoursnotificationhelper.showUnreadMessages
 import com.tabslify.quiethoursnotificationhelper.shutdownAllWifiDirectServices
 import com.tabslify.quiethoursnotificationhelper.startAiResponseListener
 import com.tabslify.quiethoursnotificationhelper.startTriggerListenerIfHomeWifi
-import com.tabslify.quiethoursnotificationhelper.stopVoiceNote
 import com.tabslify.quiethoursnotificationhelper.syncTodosWithLaptop
 import com.tabslify.quiethoursnotificationhelper.timeChangeReceiver
-import com.tabslify.quiethoursnotificationhelper.updateSingleSenderNotification
 import com.tabslify.tabs.audiorecordertab.AudioForegroundService
 import com.tabslify.tabs.exploretab.ExploreLocationTracker
 import com.tabslify.widget.CommandCodeUsageWidget
@@ -146,11 +132,9 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
 import java.lang.ref.WeakReference
 import java.time.Instant
 import java.util.Calendar
-import java.util.concurrent.TimeUnit
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
@@ -220,21 +204,9 @@ class QuietHoursNotificationService : Service() {
         private const val KEY_MONITOR_LEGACY_REPROMPT_PERIOD = "monitor_reprompt_period"
         private const val MONITOR_REPOST_MIN_INTERVAL_MS = 2_000L
 
-        private val WHATSAPP_PACKAGES = setOf("com.whatsapp", "com.whatsapp.w4b")
-        private val TELEGRAM_PACKAGES =
-            setOf("org.telegram.messenger", "org.telegram.messenger.web")
-
-        fun isSupportedMessenger(packageName: String): Boolean {
-            return WHATSAPP_PACKAGES.contains(packageName) || TELEGRAM_PACKAGES.contains(packageName)
-        }
-
-        const val ACTION_SHOW_MESSAGES = "com.tabslify.ACTION_SHOW_MESSAGES"
         const val ACTION_SCHEDULED_START = "com.tabslify.ACTION_QUIET_SCHEDULED_START"
         const val ACTION_SCHEDULED_STOP = "com.tabslify.ACTION_QUIET_SCHEDULED_STOP"
         private const val ACTION_OPEN_SETTINGS = "com.tabslify.ACTION_OPEN_SETTINGS"
-
-        const val ACTION_MESSAGE_SENT = "com.tabslify.ACTION_MESSAGE_SENT"
-        const val EXTRA_SENDER = "extra_sender"
 
         private var sharedPreferences: SharedPreferences? = null
         private const val ACTION_OPEN_MUSIC_PLAYER = "com.tabslify.ACTION_OPEN_MUSIC_PLAYER"
@@ -248,13 +220,6 @@ class QuietHoursNotificationService : Service() {
         const val ACTION_CHANGE_END = "com.tabslify.ACTION_CHANGE_END"
 
 
-        const val ACTION_PLAY_VOICE_NOTE = "com.tabslify.ACTION_PLAY_VOICE_NOTE"
-        const val ACTION_NEXT_VOICE_NOTE = "com.tabslify.ACTION_NEXT_VOICE_NOTE"
-        const val ACTION_PREV_VOICE_NOTE = "com.tabslify.ACTION_PREV_VOICE_NOTE"
-        const val ACTION_STOP_VOICE_NOTE = "com.tabslify.ACTION_STOP_VOICE_NOTE"
-        const val EXTRA_SENDER_FOR_VOICE = "extra_sender_for_voice"
-
-        const val VOICE_NOTE_CHANNEL_ID = "voice_note_player_channel"
         const val ACTION_EXECUTE_COMMAND = "com.tabslify.ACTION_EXECUTE_COMMAND"
 
         val commandHistory = mutableListOf<String>()
@@ -278,17 +243,11 @@ class QuietHoursNotificationService : Service() {
         const val VIRUSTOTAL_CHANNEL_ID = "virustotal_scan_channel"
         const val AI_NOTIFY_CHANNEL_ID = "ai_notify_channel"
 
-        const val ACTION_MARK_PARTS_READ = "com.tabslify.ACTION_MARK_PARTS_READ"
-        const val EXTRA_MESSAGE_ID = "extra_message_id"
         const val ALARM_REQUEST_CODE = 1001
 
         const val THRESHOLD_MINUTES = 30
-        const val MAX_MESSAGES_PER_CONTACT = 15
-        const val MAX_VOICE_NOTE_FILES = 20
-
         const val ACTION_RESTORE_NOTIFICATION = "com.tabslify.ACTION_RESTORE_NOTIFICATION"
 
-        const val ACTION_UPDATE_SINGLE_SENDER = "com.tabslify.ACTION_UPDATE_SINGLE_SENDER"
         const val ACTION_CONTENT_INTENT = "com.tabslify.ACTION_CONTENT_INTENT"
         const val ACTION_SYNC_LAPTOP = "com.tabslify.ACTION_SYNC_LAPTOP"
         const val SHOW_OVERLAY = "com.tabslify.SHOW_OVERLAY"
@@ -297,12 +256,6 @@ class QuietHoursNotificationService : Service() {
         const val ACTION_PODCAST_RETRY = "com.tabslify.ACTION_PODCAST_RETRY"
         const val PODCAST_CHANNEL_ID = "podcast_check_channel"
         const val PODCAST_NOTIFICATION_ID = 9100
-
-        var currentSenderForVoiceNote: String? = null
-        var voiceNoteFiles: List<File> = emptyList()
-        var voiceNotePlayer: MediaPlayer? = null
-        var currentVoiceNoteIndex = 0
-        val readMessageIds = mutableSetOf<String>()
 
         val handlerThread = HandlerThread("QuietHoursWorker").apply { start() }
         val workerHandler = Handler(handlerThread.looper)
@@ -611,14 +564,6 @@ class QuietHoursNotificationService : Service() {
             }
         }
 
-        fun updateSingleSenderNotification(context: Context, sender: String) {
-            val intent = Intent(context, QuietHoursNotificationService::class.java).apply {
-                action = ACTION_UPDATE_SINGLE_SENDER
-                putExtra("EXTRA_SENDER", sender)
-            }
-            context.startService(intent)
-        }
-
         fun showtestOverlay(context: Context) {
             val intent = Intent(context, QuietHoursNotificationService::class.java).apply {
                 action = SHOW_OVERLAY
@@ -778,7 +723,6 @@ class QuietHoursNotificationService : Service() {
         handler.post(checkRunnable)
         startWidgetRefresh(this)
         PhoneActivityWatcher.start(this)
-        schedulePeriodicCleanup(this)
         cancelLegacySyncTriggerWork(this)
         DailyDigestScheduler.schedule(this)
         restoreSyncIfNeeded(this)
@@ -794,13 +738,6 @@ class QuietHoursNotificationService : Service() {
             registerReceiver(notificationStateReceiver, notificationStateFilter, RECEIVER_NOT_EXPORTED)
         } catch (e: Exception) {
             reportServiceError("onCreate:registerReceiver notificationStateReceiver", e)
-        }
-
-        val filter = IntentFilter(ACTION_MESSAGE_SENT)
-        try {
-            registerReceiver(messageSentReceiver, filter, RECEIVER_NOT_EXPORTED)
-        } catch (e: Exception) {
-            reportServiceError("onCreate:registerReceiver messageSentReceiver", e)
         }
 
         val dismissFilter = IntentFilter(ACTION_NOTIFICATION_DISMISSED)
@@ -827,13 +764,6 @@ class QuietHoursNotificationService : Service() {
             reportServiceError("onCreate:registerReceiver commandReceiver", e)
         }
 
-        val markReadFilter = IntentFilter(ACTION_MARK_PARTS_READ)
-        try {
-            registerReceiver(markReadReceiver, markReadFilter, RECEIVER_NOT_EXPORTED)
-        } catch (e: Exception) {
-            reportServiceError("onCreate:registerReceiver markReadReceiver", e)
-        }
-
         if (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
             ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
         ) {
@@ -841,24 +771,9 @@ class QuietHoursNotificationService : Service() {
         }
     }
 
-    private fun schedulePeriodicCleanup(context: Context) {
-        val work = PeriodicWorkRequestBuilder<CleanupWorker>(
-            24, TimeUnit.HOURS
-        )
-            .setConstraints(
-                Constraints.Builder().setRequiresBatteryNotLow(true).build()
-            )
-            .build()
-
-        WorkManager.getInstance(context).enqueueUniquePeriodicWork(
-            "periodic_cleanup",
-            ExistingPeriodicWorkPolicy.KEEP,
-            work
-        )
-    }
-
     private fun cancelLegacySyncTriggerWork(context: Context) {
         WorkManager.getInstance(context).cancelUniqueWork("sync_trigger_check")
+        WorkManager.getInstance(context).cancelUniqueWork("periodic_cleanup")
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -886,19 +801,6 @@ class QuietHoursNotificationService : Service() {
                     START_STICKY
                 }
 
-                ACTION_SHOW_MESSAGES -> {
-                    showUnreadMessages(this)
-                    START_STICKY
-                }
-
-                ACTION_MARK_PARTS_READ -> {
-                    val messageId = intent.getStringExtra(EXTRA_MESSAGE_ID)
-                    if (messageId != null) {
-                        markMessageAsRead(messageId, readMessageIds, this)
-                    }
-                    START_STICKY
-                }
-
                 SHOW_OVERLAY -> {
                     showTestOverlay()
                     START_STICKY
@@ -906,12 +808,6 @@ class QuietHoursNotificationService : Service() {
 
                 ACTION_RESTORE_NOTIFICATION -> {
                     ensureMonitorNotification()
-                    START_STICKY
-                }
-
-                ACTION_UPDATE_SINGLE_SENDER -> {
-                    val sender = intent.getStringExtra("EXTRA_SENDER")
-                    if (sender != null) updateSingleSenderNotification(sender, this)
                     START_STICKY
                 }
 
@@ -945,27 +841,6 @@ class QuietHoursNotificationService : Service() {
 
                 ACTION_RESTART_MUSIC_PLAYER -> {
                     MediaPlayerService.startAndPlayMusic(this)
-                    START_STICKY
-                }
-
-                ACTION_PLAY_VOICE_NOTE -> {
-                    val sender = intent.getStringExtra(EXTRA_SENDER_FOR_VOICE)
-                    if (prvt() && sender != null) playLatestVoiceNote(sender, this)
-                    START_STICKY
-                }
-
-                ACTION_NEXT_VOICE_NOTE -> {
-                    playNextVoiceNote(this)
-                    START_STICKY
-                }
-
-                ACTION_PREV_VOICE_NOTE -> {
-                    playPreviousVoiceNote(this)
-                    START_STICKY
-                }
-
-                ACTION_STOP_VOICE_NOTE -> {
-                    stopVoiceNote(this)
                     START_STICKY
                 }
 
@@ -1370,29 +1245,14 @@ class QuietHoursNotificationService : Service() {
         handler.removeCallbacksAndMessages(null)
         workerHandler.removeCallbacksAndMessages(null)
 
-        voiceNotePlayer?.apply {
-            try {
-                if (isPlaying) stop()
-                reset()
-                release()
-            } catch (e: Exception) {
-                reportServiceError("onDestroy:voiceNotePlayerRelease", e)
-            }
-        }
-        voiceNotePlayer = null
-
         stopService(Intent(this, AudioForegroundService::class.java))
 
-        readMessageIds.clear()
-        voiceNoteFiles = emptyList()
         galleryImages = emptyList()
         commandHistory.clear()
 
-        try { unregisterReceiver(messageSentReceiver) } catch (_: Exception) {}
         try { unregisterReceiver(notificationDismissReceiver) } catch (_: Exception) {}
         try { unregisterReceiver(timeChangeReceiver) } catch (_: Exception) {}
         try { unregisterReceiver(commandReceiver) } catch (_: Exception) {}
-        try { unregisterReceiver(markReadReceiver) } catch (_: Exception) {}
         try { unregisterReceiver(notificationStateReceiver) } catch (_: Exception) {}
 
         try {

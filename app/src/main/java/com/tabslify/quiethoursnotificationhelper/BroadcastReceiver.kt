@@ -27,12 +27,7 @@ import com.tabslify.services.QuietHoursNotificationService
 import com.tabslify.services.QuietHoursNotificationService.Companion.ACTION_CHANGE_END
 import com.tabslify.services.QuietHoursNotificationService.Companion.ACTION_CHANGE_START
 import com.tabslify.services.QuietHoursNotificationService.Companion.ACTION_EXECUTE_COMMAND
-import com.tabslify.services.QuietHoursNotificationService.Companion.ACTION_MARK_PARTS_READ
-import com.tabslify.services.QuietHoursNotificationService.Companion.ACTION_MESSAGE_SENT
 import com.tabslify.services.QuietHoursNotificationService.Companion.ACTION_NOTIFICATION_DISMISSED
-import com.tabslify.services.QuietHoursNotificationService.Companion.EXTRA_MESSAGE_ID
-import com.tabslify.services.QuietHoursNotificationService.Companion.EXTRA_SENDER
-import com.tabslify.services.QuietHoursNotificationService.Companion.readMessageIds
 import com.tabslify.tabs.mediaplayer.PodcastShowManager
 import org.json.JSONObject
 
@@ -80,44 +75,6 @@ class QhnsNotificationStateReceiver : BroadcastReceiver() {
         if (notificationManager == null || !notificationManager.areNotificationsEnabled()) return
         QuietHoursNotificationService.scheduleWatchdog(context)
         QuietHoursNotificationService.recover(context)
-    }
-}
-
-val markReadReceiver = object : BroadcastReceiver() {
-    override fun onReceive(context: Context?, intent: Intent?) {
-        if (intent?.action == ACTION_MARK_PARTS_READ) {
-            val messageId = intent.getStringExtra(EXTRA_MESSAGE_ID)
-            if (messageId != null && context != null) {
-                val appContext = context.applicationContext
-                Handler(Looper.getMainLooper()).post {
-                    markMessageAsRead(
-                        messageId,
-                        readMessageIds,
-                        appContext
-                    )
-                }
-            }
-        }
-    }
-}
-
-val messageSentReceiver = object : BroadcastReceiver() {
-    override fun onReceive(context: Context?, intent: Intent?) {
-        if (intent?.action == ACTION_MESSAGE_SENT) {
-            val sender = intent.getStringExtra(EXTRA_SENDER) ?: return
-
-            val replyText = RemoteInput.getResultsFromIntent(intent)
-                ?.getCharSequence("key_text_reply")?.toString()
-
-            resultCode = Activity.RESULT_OK
-
-            if (replyText != null && context != null) {
-                val appContext = context.applicationContext
-                Handler(Looper.getMainLooper()).post {
-                    handleMessageSent(sender, replyText, appContext)
-                }
-            }
-        }
     }
 }
 

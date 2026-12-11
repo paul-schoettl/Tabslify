@@ -35,7 +35,6 @@ private const val COMMANDCODE_PROXY_FUNCTION = "commandcode-proxy"
 
 enum class AiTarget {
     AITab,
-    NotificationReply,
     VocabHint,
     MaterialOcr,
     MaterialChat,
@@ -63,13 +62,6 @@ fun aiSystemPrompt(target: AiTarget): String = when (target) {
               - [!NOTE] für Notizen
               - [!SUCCESS] oder [!CHECK] oder [!DONE] für Erfolgsmeldungen
               - [!DANGER] oder [!ERROR] für Fehler
-    """.trimIndent()
-
-    AiTarget.NotificationReply -> """
-        Du wirst per API aus einer Multifunktions-Android-App (names Tabslify) von einem Reply System aufgerufen. Deine Aufgabe ist es, die Frage des Nutzers zu beantworten.
-        Wichtige Hinweise:
-            * Antworte kurz, klar und auf Deutsch.
-            * Sei ein hilfsbereiter Chat-Assistent.
     """.trimIndent()
 
     AiTarget.VocabHint -> """

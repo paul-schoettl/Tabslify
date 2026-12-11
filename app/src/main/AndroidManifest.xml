@@ -251,10 +251,6 @@
             </intent-filter>
         </receiver>
 
-        <receiver
-            android:name=".services.BlockedNotificationReceiver"
-            android:exported="false" />
-
         <service
             android:name=".tabs.authenticator.TabslifyAutofillService"
             android:exported="true"

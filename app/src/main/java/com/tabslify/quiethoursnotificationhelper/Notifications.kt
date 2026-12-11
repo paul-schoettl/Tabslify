@@ -19,7 +19,6 @@ import com.tabslify.core.functions.ExactAlarms
 import com.tabslify.core.functions.showSimpleNotificationExtern
 import com.tabslify.core.logging.Log
 import com.tabslify.core.objects.prvt
-import com.tabslify.inactive.ChatService
 import com.tabslify.services.QuietHoursNotificationService
 import com.tabslify.services.QuietHoursNotificationService.Companion.ACTION_CHANGE_END
 import com.tabslify.services.QuietHoursNotificationService.Companion.ACTION_CONTENT_INTENT
@@ -37,7 +36,6 @@ import com.tabslify.services.QuietHoursNotificationService.Companion.NOTIFICATIO
 import com.tabslify.services.QuietHoursNotificationService.Companion.SSN_CHANNEL_ID
 import com.tabslify.services.QuietHoursNotificationService.Companion.THRESHOLD_MINUTES
 import com.tabslify.services.QuietHoursNotificationService.Companion.VIRUSTOTAL_CHANNEL_ID
-import com.tabslify.services.QuietHoursNotificationService.Companion.VOICE_NOTE_CHANNEL_ID
 import com.tabslify.services.QuietHoursNotificationService.Companion.calculateNextStatusChange
 import com.tabslify.services.QuietHoursNotificationService.Companion.handler
 import com.tabslify.services.QuietHoursNotificationService.Companion.isCurrentlyQuietHours
@@ -193,30 +191,6 @@ fun createNotificationChannel(context: Context) {
             lockscreenVisibility = Notification.VISIBILITY_PUBLIC
         })
 
-    notificationManager.createNotificationChannel(
-        NotificationChannel(
-            context.getString(R.string.qh_notif_channel_messages),
-            context.getString(R.string.qh_notif_channel_messages),
-            NotificationManager.IMPORTANCE_LOW
-        ).apply {
-            description = context.getString(R.string.qh_notif_channel_messages)
-            setShowBadge(true)
-            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-        })
-
-    if (!prvt()) {
-        notificationManager.createNotificationChannel(
-            NotificationChannel(
-                VOICE_NOTE_CHANNEL_ID,
-                context.getString(R.string.qh_notif_channel_voice_player),
-                NotificationManager.IMPORTANCE_LOW
-            ).apply {
-                description = context.getString(R.string.qh_notif_channel_voice_player_desc)
-                setShowBadge(false)
-                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-            })
-    }
-
     if (prvt()) {
         notificationManager.createNotificationChannel(
             NotificationChannel(
@@ -227,29 +201,6 @@ fun createNotificationChannel(context: Context) {
                 description = context.getString(R.string.qh_notif_channel_mail_desc)
                 setShowBadge(true)
                 lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-            })
-        notificationManager.createNotificationChannel(
-            NotificationChannel(
-                ChatService.CHANNEL_ID,
-                context.getString(R.string.qh_notif_channel_chat_service),
-                NotificationManager.IMPORTANCE_LOW
-            ).apply {
-                description = context.getString(R.string.qh_notif_channel_chat_service_desc)
-                setShowBadge(false)
-                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-                setSound(null, null)
-            })
-        notificationManager.createNotificationChannel(
-            NotificationChannel(
-                "chat_messages",
-                context.getString(R.string.qh_notif_channel_chat_messages),
-                NotificationManager.IMPORTANCE_HIGH
-            ).apply {
-                description = context.getString(R.string.qh_notif_channel_chat_messages_desc)
-                setShowBadge(true)
-                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-                enableVibration(true)
-                enableLights(true)
             })
         notificationManager.createNotificationChannel(
             NotificationChannel(

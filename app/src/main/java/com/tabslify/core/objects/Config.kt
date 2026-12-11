@@ -206,15 +206,11 @@ object Config {
     const val GAL = 70000
     const val DEL_GAL_CONF = 70001
     const val PD_QUEUE = 50001
-    const val VOICE_NOTE = 40000
     const val TODOS = 10000
-    const val CHAT_SERVICE = 30000
-    const val CHAT_SERVICE_HISTORY = 30001
     const val COMPLETED_PODCASTS = 50002
     const val PODCASTS = 50003
     const val PLALISTS = 50101
     const val MEDIA_PLAYER = 50000
-    const val BLOCKED_MESSAGES = 60000
     const val EXPLORE_TRACKING = 80000
     const val EMAIL_NOTIF_TAG = "email"
 

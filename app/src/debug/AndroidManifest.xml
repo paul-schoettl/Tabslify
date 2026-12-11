@@ -61,12 +61,6 @@
             tools:ignore="ExportedService"
             tools:replace="android:exported" />
 
-        <service
-            android:name=".inactive.ChatService"
-            android:enabled="false"
-            android:exported="false"
-            android:foregroundServiceType="dataSync" />
-
         <receiver
             android:name=".core.activities.MyDeviceAdminReceiver"
             android:exported="true"
