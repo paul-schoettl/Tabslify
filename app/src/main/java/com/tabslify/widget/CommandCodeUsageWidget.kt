@@ -15,13 +15,15 @@ class CommandCodeUsageWidget : AppWidgetProvider() {
         super.onEnabled(context)
         if (!prvt()) return
         val app = context.applicationContext
+        CommandCodeWidgetRenderer.invalidatePush(app)
         runCatching { LampWidgetSync.start(app) }
             .onFailure { Log.w(TAG, "Lampen-Synchronisierung konnte nicht gestartet werden", it) }
         CommandCodeWidgetRenderer.pushCurrent(app)
-        CommandCodeWidgetRefreshWorker.enqueue(app)
+        CommandCodeWidgetRefreshWorker.enqueue(app, force = true)
     }
 
     override fun onDisabled(context: Context) {
+        CommandCodeWidgetRenderer.invalidatePush(context.applicationContext)
         runCatching { LampWidgetSync.stop(context.applicationContext) }
             .onFailure { Log.w(TAG, "Lampen-Synchronisierung konnte nicht beendet werden", it) }
         super.onDisabled(context)
@@ -45,7 +47,7 @@ class CommandCodeUsageWidget : AppWidgetProvider() {
             ACTION_REFRESH -> {
                 Log.i(TAG, "Broadcast REFRESH")
                 CommandCodeWidgetRenderer.pushCurrent(app)
-                CommandCodeWidgetRefreshWorker.enqueue(app)
+                CommandCodeWidgetRefreshWorker.enqueue(app, force = true)
             }
 
             ACTION_LAMP_TOGGLE -> {

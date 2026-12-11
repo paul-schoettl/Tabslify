@@ -28,8 +28,8 @@ class ShutterWidgetMoveWorker(
             HandyLampClient.clearShutterMove(app)
             CommandCodeWidgetRenderer.pushCurrent(app)
             if (result == HandyLampClient.MoveResult.DONE) {
-                CommandCodeWidgetRefreshWorker.enqueue(app, 20_000L)
-                CommandCodeWidgetRefreshWorker.enqueue(app, 65_000L)
+                CommandCodeWidgetRefreshWorker.enqueue(app, 20_000L, force = true)
+                CommandCodeWidgetRefreshWorker.enqueue(app, 65_000L, force = true)
             }
             Log.i(TAG, "Rollladen-Worker: $move -> $result")
             Result.success()
