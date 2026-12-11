@@ -2,19 +2,23 @@ package com.tabslify.widget
 
 import android.content.Context
 import android.os.SystemClock
+import androidx.core.content.edit
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import androidx.work.workDataOf
 import com.tabslify.core.functions.errorInsert
 import com.tabslify.core.functions.isNetworkFailure
 import com.tabslify.core.logging.Log
 import com.tabslify.core.logging.LogThrottle
 import com.tabslify.core.objects.prvt
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Instant
 import java.util.concurrent.TimeUnit
+import kotlin.time.Duration.Companion.seconds
 
 class CommandCodeWidgetRefreshWorker(
     ctx: Context,
@@ -24,6 +28,24 @@ class CommandCodeWidgetRefreshWorker(
     override suspend fun doWork(): Result {
         if (!prvt()) return Result.success()
         val app = applicationContext
+        val forced = inputData.getBoolean(KEY_FORCE, false)
+        if (!forced && !RefreshGate.allow(app)) {
+            Log.d(TAG, "Refresh uebersprungen (Mindestabstand)")
+            return Result.success()
+        }
+        val outcome = withTimeoutOrNull(HARD_TIMEOUT) { refresh(app, forced) }
+        if (outcome == null) {
+            Log.w(
+                TAG,
+                "Refresh abgebrochen: Zeitbudget von ${HARD_TIMEOUT.inWholeSeconds} s überschritten"
+            )
+            RefreshGate.mark(app)
+            return Result.success()
+        }
+        return outcome
+    }
+
+    private suspend fun refresh(app: Context, forced: Boolean): Result {
         val started = SystemClock.elapsedRealtime()
         Log.d(TAG, "Refresh-Worker start")
 
@@ -61,7 +83,7 @@ class CommandCodeWidgetRefreshWorker(
             }
 
             val accounts = try {
-                CommandCodeUsageRepository.loadAccounts(app)
+                CommandCodeUsageRepository.loadAccounts(app, force = forced)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -107,9 +129,15 @@ class CommandCodeWidgetRefreshWorker(
                 WidgetSnapshotStore.save(app, built)
                 built
             }
-            CommandCodeWidgetRenderer.push(app, CommandCodeWidgetRenderer.renderWithFooter(app, snapshot))
+            CommandCodeWidgetRenderer.pushIfChanged(
+                app,
+                CommandCodeWidgetRenderer.renderWithFooter(app, snapshot),
+                snapshot
+            )
+            MorningPlanStore.scheduleNextBoundary(app, morningPlan ?: MorningPlanStore.cached(app))
             val cached = snapshot != null
             CommandCodeWidgetRenderer.logRender(snapshot, cached)
+            RefreshGate.mark(app)
             Log.d(TAG, "Refresh-Worker fertig in ${SystemClock.elapsedRealtime() - started} ms")
             return Result.success()
         } catch (e: CancellationException) {
@@ -128,32 +156,42 @@ class CommandCodeWidgetRefreshWorker(
     companion object {
         private const val TAG = "CommandCodeWidget"
         private const val UNIQUE_NAME = "commandcode_widget_refresh"
+        private const val KEY_FORCE = "force"
+        private val HARD_TIMEOUT = 75.seconds
 
-        fun enqueue(context: Context, delayMs: Long = 0L) {
+        fun enqueue(context: Context, delayMs: Long = 0L, force: Boolean = false) {
             val app = context.applicationContext
-            val request = OneTimeWorkRequestBuilder<CommandCodeWidgetRefreshWorker>()
-                .setInitialDelay(delayMs, TimeUnit.MILLISECONDS)
-                .build()
-            val uniqueName: String
-            val policy: ExistingWorkPolicy
-            if (delayMs <= 0L) {
-                uniqueName = UNIQUE_NAME
-                policy = ExistingWorkPolicy.KEEP
-            } else {
-                uniqueName = "$UNIQUE_NAME.$delayMs"
-                policy = ExistingWorkPolicy.REPLACE
+            if (!force && delayMs <= 0L && !RefreshGate.allow(app)) {
+                Log.d(TAG, "Refresh verworfen (Mindestabstand), kein neuer Job")
+                return
             }
+            val request = OneTimeWorkRequestBuilder<CommandCodeWidgetRefreshWorker>()
+                .setInitialDelay(delayMs.coerceAtLeast(0L), TimeUnit.MILLISECONDS)
+                .setInputData(workDataOf(KEY_FORCE to force))
+                .build()
+            val uniqueName = if (delayMs <= 0L) UNIQUE_NAME else "$UNIQUE_NAME.$delayMs"
+            val policy = if (delayMs <= 0L) ExistingWorkPolicy.KEEP else ExistingWorkPolicy.REPLACE
             WorkManager.getInstance(app)
                 .enqueueUniqueWork(uniqueName, policy, request)
         }
 
-        fun enqueueUnique(context: Context, delayMs: Long = 0L) {
-            val app = context.applicationContext
-            val request = OneTimeWorkRequestBuilder<CommandCodeWidgetRefreshWorker>()
-                .setInitialDelay(delayMs, TimeUnit.MILLISECONDS)
-                .build()
-            WorkManager.getInstance(app)
-                .enqueueUniqueWork(UNIQUE_NAME, ExistingWorkPolicy.KEEP, request)
-        }
+        fun enqueueUnique(context: Context, delayMs: Long = 0L) = enqueue(context, delayMs)
+    }
+}
+
+internal object RefreshGate {
+
+    private const val PREFS = "commandcode_usage"
+    private const val KEY_LAST = "last_refresh_at"
+    internal const val MIN_INTERVAL_MS = 10 * 60_000L
+
+    fun allow(context: Context): Boolean {
+        val last = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(KEY_LAST, 0L)
+        return System.currentTimeMillis() - last >= MIN_INTERVAL_MS
+    }
+
+    fun mark(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit { putLong(KEY_LAST, System.currentTimeMillis()) }
     }
 }
