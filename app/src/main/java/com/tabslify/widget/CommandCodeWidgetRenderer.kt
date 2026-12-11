@@ -20,6 +20,8 @@ object CommandCodeWidgetRenderer {
     private const val PENDING_ALPHA = 96
     private const val NORMAL_ALPHA = 255
     private const val MAX_RINGS = 3
+    private const val FP_PREFS = "commandcode_usage"
+    private const val KEY_RENDER_FP = "widget_render_fp"
 
     private val RING_IDS = intArrayOf(
         R.id.usage_ring_1,
@@ -214,6 +216,46 @@ object CommandCodeWidgetRenderer {
         val ids = widgetIds(context)
         if (ids.isEmpty()) return
         AppWidgetManager.getInstance(context).updateAppWidget(ids, views)
+    }
+
+    fun pushIfChanged(context: Context, views: RemoteViews, snapshot: UsageRingSnapshot?) {
+        val ids = widgetIds(context)
+        if (ids.isEmpty()) return
+        val prefs = context.getSharedPreferences(FP_PREFS, Context.MODE_PRIVATE)
+        val key = ids.joinToString(",") + "|" + fingerprint(context, snapshot)
+        if (prefs.getString(KEY_RENDER_FP, null) == key) {
+            Log.d(TAG, "Kein Re-Render: Inhalt unverändert")
+            return
+        }
+        prefs.edit { putString(KEY_RENDER_FP, key) }
+        AppWidgetManager.getInstance(context).updateAppWidget(ids, views)
+    }
+
+    fun invalidatePush(context: Context) {
+        context.getSharedPreferences(FP_PREFS, Context.MODE_PRIVATE).edit { remove(KEY_RENDER_FP) }
+    }
+
+    private fun fingerprint(context: Context, snapshot: UsageRingSnapshot?): String {
+        val plan = MorningPlanStore.cached(context)
+            ?.takeIf { it.date == MorningPlanStore.targetDate().toString() }
+        val morning = when {
+            !MorningPlanStore.isVisible() -> "hidden"
+            plan == null -> "none"
+            else -> "${plan.date}|${plan.mode}|${plan.lightAt}|${plan.wlanAt}|${plan.wakeAt}|" +
+                "${MorningPlanStore.isForToday()}|${MorningPlanStore.optimisticSkip(context, plan)}"
+        }
+        return buildString {
+            append(snapshot?.rings?.toString().orEmpty())
+            append('|').append(footerText(context, readChargeEstimateFast(context)))
+            append('|').append(morning)
+            append('|').append(HandyLampClient.cachedOn(context))
+            append('|').append(HandyLampClient.cachedGamingLook(context))
+            append('|').append(LampWidgetPending.isPending(context))
+            append('|').append(HandyLampClient.cachedHoses(context))
+            append('|').append(HoseWidgetPending.isPending(context))
+            append('|').append(shutterText(context))
+            append('|').append(HandyLampClient.isShutterMovePending(context))
+        }
     }
 
     fun pushCurrent(context: Context) {
