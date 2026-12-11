@@ -107,6 +107,7 @@ import com.tabslify.quiethoursnotificationhelper.DailyDigestScheduler
 import com.tabslify.quiethoursnotificationhelper.GalleryImage
 import com.tabslify.quiethoursnotificationhelper.QhnsWatchdogReceiver
 import com.tabslify.quiethoursnotificationhelper.checkQuietHours
+import com.tabslify.widget.PhoneActivityWatcher
 import com.tabslify.quiethoursnotificationhelper.commandReceiver
 import com.tabslify.quiethoursnotificationhelper.createNotification
 import com.tabslify.quiethoursnotificationhelper.createNotificationChannel
@@ -767,6 +768,7 @@ class QuietHoursNotificationService : Service() {
 
         handler.post(checkRunnable)
         startWidgetRefresh(this)
+        PhoneActivityWatcher.start(this)
         schedulePeriodicCleanup(this)
         cancelLegacySyncTriggerWork(this)
         DailyDigestScheduler.schedule(this)
