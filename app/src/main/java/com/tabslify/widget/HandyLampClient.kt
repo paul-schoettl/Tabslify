@@ -4,7 +4,6 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
-import android.os.SystemClock
 import androidx.core.content.edit
 import com.tabslify.core.functions.PcCommands
 import com.tabslify.core.logging.Log
@@ -20,8 +19,6 @@ import kotlinx.serialization.json.put
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
-import java.net.Inet4Address
-import java.net.NetworkInterface
 import java.net.URL
 import java.time.Instant
 import java.util.concurrent.CountDownLatch
@@ -48,9 +45,6 @@ object HandyLampClient {
     private const val SCAN_READ_TIMEOUT_MS = 500
     private const val SCAN_THREADS = 64
     private const val SCAN_BUDGET_MS = 4_000L
-    private const val LAN_WAIT_MS = 4_000L
-    private const val CELLULAR_WAIT_MS = 1_500L
-    private const val LAN_POLL_MS = 150L
     private const val SB_TABLE = "lamp_state"
     private const val SB_ROW_ID = "lampe"
     private const val HOSE_DEVICES = "steckdose%2Csteckdose2"
@@ -211,10 +205,7 @@ object HandyLampClient {
             ?: return@runCatching false
         val active = manager.activeNetwork ?: return@runCatching false
         val capabilities = manager.getNetworkCapabilities(active) ?: return@runCatching false
-        capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) &&
-            !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
-            !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) &&
-            !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+        capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) && !PcLan.isLanTransport(capabilities)
     }.getOrDefault(false)
 
     suspend fun readSupabaseState(): Boolean? {
@@ -300,10 +291,10 @@ object HandyLampClient {
 
     suspend fun refreshBestEffort(context: Context): Boolean? {
         applyAuth(context)
-        val network = lanNetwork(context, waitMs = 0L)
-        if ((network != null || localIpv4() != null) && lanAttemptAllowed(context)) {
+        val lan = PcLan.resolve(context)
+        if (lan != null) {
             for (host in priorityHosts(context)) {
-                val state = getState(host, network)
+                val state = getState(host, lan.network)
                 if (state != null) {
                     rememberHost(context, host)
                     storeLampState(context, state)
@@ -311,11 +302,11 @@ object HandyLampClient {
                     return state.on
                 }
             }
-            val prefix = localIpv4()?.substringBeforeLast('.')
-            if (prefix != null) {
-                val hit = findHost(prefix, network)
+            val prefix = lan.prefix
+            if (prefix != null && lanAttemptAllowed(context, prefix)) {
+                val hit = findHost(context, prefix, lan.network)
                 if (hit != null) {
-                    val state = getState(hit, network)
+                    val state = getState(hit, lan.network)
                     if (state != null) {
                         rememberHost(context, hit)
                         storeLampState(context, state)
@@ -337,10 +328,10 @@ object HandyLampClient {
 
     suspend fun refreshHosesBestEffort(context: Context): HoseState {
         applyAuth(context)
-        val network = lanNetwork(context, waitMs = 0L)
-        if ((network != null || localIpv4() != null) && lanAttemptAllowed(context)) {
+        val lan = PcLan.resolve(context)
+        if (lan != null) {
             for (host in priorityHosts(context)) {
-                val state = getHoseState(host, network)
+                val state = getHoseState(host, lan.network)
                 if (state != null && state != HoseState.UNKNOWN) {
                     rememberHost(context, host)
                     storeHoses(context, state)
@@ -348,11 +339,11 @@ object HandyLampClient {
                     return state
                 }
             }
-            val prefix = localIpv4()?.substringBeforeLast('.')
-            if (prefix != null) {
-                val hit = findHost(prefix, network)
+            val prefix = lan.prefix
+            if (prefix != null && lanAttemptAllowed(context, prefix)) {
+                val hit = findHost(context, prefix, lan.network)
                 if (hit != null) {
-                    val state = getHoseState(hit, network)
+                    val state = getHoseState(hit, lan.network)
                     if (state != null && state != HoseState.UNKNOWN) {
                         rememberHost(context, hit)
                         storeHoses(context, state)
@@ -372,21 +363,21 @@ object HandyLampClient {
 
     suspend fun refreshShuttersBestEffort(context: Context): ShutterSnap? {
         applyAuth(context)
-        val network = lanNetwork(context, waitMs = 0L)
-        if ((network != null || localIpv4() != null) && lanAttemptAllowed(context)) {
+        val lan = PcLan.resolve(context)
+        if (lan != null) {
             for (host in priorityHosts(context)) {
-                val snap = getShutterSnap(host, network)
+                val snap = getShutterSnap(host, lan.network)
                 if (snap != null) {
                     rememberHost(context, host)
                     storeShutterSnap(context, snap)
                     return snap
                 }
             }
-            val prefix = localIpv4()?.substringBeforeLast('.')
-            if (prefix != null) {
-                val hit = findHost(prefix, network)
+            val prefix = lan.prefix
+            if (prefix != null && lanAttemptAllowed(context, prefix)) {
+                val hit = findHost(context, prefix, lan.network)
                 if (hit != null) {
-                    val snap = getShutterSnap(hit, network)
+                    val snap = getShutterSnap(hit, lan.network)
                     if (snap != null) {
                         rememberHost(context, hit)
                         storeShutterSnap(context, snap)
@@ -413,21 +404,21 @@ object HandyLampClient {
         applyAuth(context)
         val target = if (move == ShutterMove.UP) 0 else 100
         val endpoint = if (move == ShutterMove.UP) SHUTTER_OPEN_ENDPOINT else SHUTTER_CLOSE_ENDPOINT
-        val network = lanNetwork(context, waitMs = 0L)
-        if ((network != null || localIpv4() != null) && lanAttemptAllowed(context)) {
+        val lan = PcLan.resolve(context)
+        if (lan != null) {
             for (host in priorityHosts(context)) {
-                val snap = postShutterMove(host, endpoint, network)
+                val snap = postShutterMove(host, endpoint, lan.network)
                 if (snap != null) {
                     rememberHost(context, host)
                     storeShutterSnap(context, snap)
                     return MoveResult.DONE
                 }
             }
-            val prefix = localIpv4()?.substringBeforeLast('.')
-            if (prefix != null) {
-                val hit = findHost(prefix, network)
+            val prefix = lan.prefix
+            if (prefix != null && lanAttemptAllowed(context, prefix)) {
+                val hit = findHost(context, prefix, lan.network)
                 if (hit != null) {
-                    val snap = postShutterMove(hit, endpoint, network)
+                    val snap = postShutterMove(hit, endpoint, lan.network)
                     if (snap != null) {
                         rememberHost(context, hit)
                         storeShutterSnap(context, snap)
@@ -479,29 +470,29 @@ object HandyLampClient {
         cooldownPrefs.edit {putLong(KEY_HOSE_TOGGLE_AT, now)}
         applyAuth(context)
         val desiredOn = cachedHoses(context) != HoseState.ON
-        val network = lanNetwork(context, waitMs = 0L)
-        if ((network != null || localIpv4() != null) && lanAttemptAllowed(context)) {
+        val lan = PcLan.resolve(context)
+        if (lan != null) {
             for (host in priorityHosts(context)) {
-                val result = postSwitch(host, desiredOn, network)
+                val result = postSwitch(host, desiredOn, lan.network)
                 if (result.ok) {
                     rememberHost(context, host)
                     val state = result.state?.let { if (it) HoseState.ON else HoseState.OFF }
-                        ?: getHoseState(host, network)
+                        ?: getHoseState(host, lan.network)
                         ?: if (desiredOn) HoseState.ON else HoseState.OFF
                     storeHoses(context, state)
                     writeHoseSupabaseState(state, source)
                     return HoseResult.DONE
                 }
             }
-            val prefix = localIpv4()?.substringBeforeLast('.')
-            if (prefix != null) {
-                val hit = findHost(prefix, network)
+            val prefix = lan.prefix
+            if (prefix != null && lanAttemptAllowed(context, prefix)) {
+                val hit = findHost(context, prefix, lan.network)
                 if (hit != null) {
-                    val result = postSwitch(hit, desiredOn, network)
+                    val result = postSwitch(hit, desiredOn, lan.network)
                     if (result.ok) {
                         rememberHost(context, hit)
                         val state = result.state?.let { if (it) HoseState.ON else HoseState.OFF }
-                            ?: getHoseState(hit, network)
+                            ?: getHoseState(hit, lan.network)
                             ?: if (desiredOn) HoseState.ON else HoseState.OFF
                         storeHoses(context, state)
                         writeHoseSupabaseState(state, source)
@@ -522,11 +513,11 @@ object HandyLampClient {
 
     suspend fun toggleBestEffort(context: Context, source: String): Boolean {
         applyAuth(context)
-        val network = lanNetwork(context, waitMs = 0L)
-        if ((network != null || localIpv4() != null) && lanAttemptAllowed(context)) {
+        val lan = PcLan.resolve(context)
+        if (lan != null) {
             val desired = cachedOn(context)?.let { !it }
             for (host in priorityHosts(context)) {
-                val result = postToggle(host, network = network)
+                val result = postToggle(host, network = lan.network)
                 if (result.ok) {
                     rememberHost(context, host)
                     storeToggleResult(context, result, desired)
@@ -535,11 +526,11 @@ object HandyLampClient {
                     return true
                 }
             }
-            val prefix = localIpv4()?.substringBeforeLast('.')
-            if (prefix != null) {
-                val hit = findHost(prefix, network)
+            val prefix = lan.prefix
+            if (prefix != null && lanAttemptAllowed(context, prefix)) {
+                val hit = findHost(context, prefix, lan.network)
                 if (hit != null) {
-                    val result = postToggle(hit, network = network)
+                    val result = postToggle(hit, network = lan.network)
                     if (result.ok) {
                         rememberHost(context, hit)
                         storeToggleResult(context, result, desired)
@@ -549,7 +540,7 @@ object HandyLampClient {
                     }
                 }
             }
-            val readBack = readLampState(context, network)
+            val readBack = readLampState(context, lan.network)
             if (readBack != null && desired != null && readBack.on == desired) {
                 storeLampState(context, readBack)
                 writeSupabaseState(readBack.on, source)
@@ -582,19 +573,19 @@ object HandyLampClient {
 
     fun refresh(context: Context) {
         applyAuth(context)
-        val network = lanNetwork(context, waitMs = 0L)
-        if (network == null && localIpv4() == null) return
+        val lan = PcLan.resolve(context) ?: return
         for (host in priorityHosts(context)) {
-            val state = getState(host, network)
+            val state = getState(host, lan.network)
             if (state != null) {
                 rememberHost(context, host)
                 storeLampState(context, state)
                 return
             }
         }
-        val prefix = localIpv4()?.substringBeforeLast('.') ?: return
-        val hit = findHost(prefix, network) ?: return
-        getState(hit, network)?.let {
+        val prefix = lan.prefix ?: return
+        if (!lanAttemptAllowed(context, prefix)) return
+        val hit = findHost(context, prefix, lan.network) ?: return
+        getState(hit, lan.network)?.let {
             rememberHost(context, hit)
             storeLampState(context, it)
         }
@@ -607,60 +598,23 @@ object HandyLampClient {
         return null
     }
 
-    @Suppress("DEPRECATION")
-    private fun lanNetwork(context: Context, waitMs: Long = LAN_WAIT_MS): Network? {
-        return try {
-            val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-                ?: return null
-            val started = SystemClock.elapsedRealtime()
-            var deadline = started + waitMs
-            var found: Network? = null
-            search@ while (true) {
-                val active = manager.activeNetwork
-                val activeCaps = active?.let { manager.getNetworkCapabilities(it) }
-                if (active != null && activeCaps != null && isLanTransport(activeCaps)) {
-                    found = active
-                    break@search
-                }
-                val candidate = manager.allNetworks.firstOrNull { candidate ->
-                    val caps = manager.getNetworkCapabilities(candidate) ?: return@firstOrNull false
-                    caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
-                        caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
-                }
-                if (candidate != null) {
-                    found = candidate
-                    break@search
-                }
-                if (activeCaps != null && activeCaps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) {
-                    deadline = started + CELLULAR_WAIT_MS
-                }
-                if (SystemClock.elapsedRealtime() >= deadline) break@search
-                SystemClock.sleep(LAN_POLL_MS)
-            }
-            found
-        } catch (_: Exception) {
-            null
-        }
-    }
-
-    private fun isLanTransport(capabilities: NetworkCapabilities): Boolean =
-        capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN) ||
-            capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
-            capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
-
     private fun priorityHosts(context: Context): List<String> {
         val remembered = runCatching {
             context.getSharedPreferences(HOST_PREFS, Context.MODE_PRIVATE).getString(KEY_PC_HOST, "")
         }.getOrNull().orEmpty()
         val runtime = runCatching { laptopIp }.getOrNull().orEmpty()
-        if (runtime.isNotBlank() && runtime != remembered) rememberHost(context, runtime)
+        if (runtime.isNotBlank() && runtime != remembered) storeHost(context, runtime)
         return listOf(remembered, runtime)
             .filter { it.isNotBlank() && it.count { char -> char == '.' } == 3 }
             .distinct()
     }
 
     private fun rememberHost(context: Context, host: String) {
-        PcLanGate.noteReachable()
+        PcLanGate.noteReachable(context)
+        storeHost(context, host)
+    }
+
+    private fun storeHost(context: Context, host: String) {
         runCatching {
             val prefs = context.getSharedPreferences(HOST_PREFS, Context.MODE_PRIVATE)
             if (prefs.getString(KEY_PC_HOST, "") != host) {
@@ -669,16 +623,14 @@ object HandyLampClient {
         }.onFailure { Log.w(TAG, "PC-Host konnte nicht gespeichert werden: ${it.message}") }
     }
 
-    private fun lanAttemptAllowed(context: Context): Boolean {
-        val prefix = localIpv4()?.substringBeforeLast('.') ?: return false
-        return PcLanGate.allowsScan(prefix)
-    }
+    private fun lanAttemptAllowed(context: Context, prefix: String): Boolean =
+        PcLanGate.allowsScan(context, prefix)
 
-    private fun findHost(prefix: String, network: Network?): String? {
-        if (!PcLanGate.allowsScan(prefix)) return null
+    private fun findHost(context: Context, prefix: String, network: Network?): String? {
+        if (!PcLanGate.allowsScan(context, prefix)) return null
         val hit = scanSubnet(prefix, network)
         if (hit == null) {
-            PcLanGate.noteScanFailure(prefix)
+            PcLanGate.noteScanFailure(context, prefix)
             Log.d(TAG, "Kein PC mit Port $API_PORT im Netz $prefix.0/24 gefunden")
         }
         return hit
@@ -944,32 +896,5 @@ object HandyLampClient {
         if (secret.isNotBlank()) {
             connection.setRequestProperty("X-Tabslify-Totp", TotpGenerator.generateTOTP(secret))
         }
-    }
-
-    private fun localIpv4(): String? {
-        val interfaces = NetworkInterface.getNetworkInterfaces() ?: return null
-        val candidates = mutableListOf<Pair<String, String>>()
-        while (interfaces.hasMoreElements()) {
-            val candidate = interfaces.nextElement() ?: continue
-            val name = candidate.name.orEmpty()
-            val addresses = candidate.inetAddresses ?: continue
-            while (addresses.hasMoreElements()) {
-                val address = addresses.nextElement()
-                if (address is Inet4Address && !address.isLoopbackAddress && !address.isLinkLocalAddress) {
-                    val host = address.hostAddress ?: continue
-                    if (isPrivateIpv4(host)) candidates.add(name to host)
-                }
-            }
-        }
-        return candidates.firstOrNull { [name, _] ->
-            name.startsWith("wlan") || name.startsWith("eth")
-        }?.second ?: candidates.firstOrNull()?.second
-    }
-
-    private fun isPrivateIpv4(host: String): Boolean {
-        if (host.startsWith("192.168.") || host.startsWith("10.")) return true
-        if (!host.startsWith("172.")) return false
-        val second = host.split('.').getOrNull(1)?.toIntOrNull() ?: return false
-        return second in 16..31
     }
 }
