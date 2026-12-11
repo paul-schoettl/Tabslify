@@ -231,6 +231,9 @@ object ExploreLocationTracker {
     private var geofenceArmed = false
 
     @Volatile
+    private var disarmLogged = false
+
+    @Volatile
     private var lastGeofenceEnter = false
 
     @Volatile
@@ -398,10 +401,13 @@ object ExploreLocationTracker {
         if (isNightTime()) {
             setTrackerStatus(TrackerStatus.PAUSED_NIGHT)
             _trackerInfo.value = _trackerInfo.value.copy(isNight = true, isEnabled = false)
+            disarmGeofence(appCtx, "recheck")
+            ExploreNetworkWatcher.disarm()
             ExploreNightRestartWorker.schedule(appCtx)
             return
         }
         ExploreNightRestartWorker.cancel(appCtx)
+        ExploreNetworkWatcher.arm(appCtx)
 
         _trackerInfo.value = _trackerInfo.value.copy(
             isNight = false,
@@ -413,6 +419,7 @@ object ExploreLocationTracker {
             registerGeofence(appCtx)
         } catch (_: Exception) {
         }
+        ExploreRecheckWorker.scheduleNightPause(appCtx)
 
         if (!serviceRunning && !backgroundLocationRequested) {
             setTrackerStatus(TrackerStatus.WAITING_GEOFENCE)
@@ -457,6 +464,8 @@ object ExploreLocationTracker {
         if (isNightTime()) {
             setTrackerStatus(TrackerStatus.PAUSED_NIGHT)
             _trackerInfo.value = _trackerInfo.value.copy(isNight = true, isEnabled = false)
+            disarmGeofence(appCtx, "decision")
+            ExploreNetworkWatcher.disarm()
             ExploreNightRestartWorker.schedule(appCtx)
             return
         }
@@ -826,6 +835,7 @@ object ExploreLocationTracker {
             .addGeofences(request, geofencePendingIntent(appCtx))
             .addOnSuccessListener {
                 geofenceArmed = true
+                disarmLogged = false
                 _trackerInfo.value = _trackerInfo.value.copy(
                     geofenceRegistered = true,
                     geofenceError = null,
@@ -851,6 +861,52 @@ object ExploreLocationTracker {
             }
     }
 
+    private fun disarmGeofence(context: Context, reason: String) {
+        val appCtx = context.applicationContext
+        geofenceArmed = false
+        _trackerInfo.value = _trackerInfo.value.copy(
+            geofenceRegistered = false,
+            geofenceError = null,
+        )
+        LocationServices.getGeofencingClient(appCtx)
+            .removeGeofences(geofencePendingIntent(appCtx))
+            .addOnFailureListener { e ->
+                errorInsert(
+                    "ExploreTracker",
+                    "Geofence-Abmeldung fehlgeschlagen: ${e.message}",
+                    Instant.now().toString(),
+                    "WARN"
+                )
+            }
+        if (!disarmLogged) {
+            disarmLogged = true
+            errorInsertLocal(
+                "ExploreTracker",
+                "Geofence abgemeldet ($reason)",
+                "DEBUG"
+            )
+        }
+    }
+
+    fun ensureArmed(context: Context) {
+        val appCtx = context.applicationContext
+        if (!isFeatureEnabled(appCtx, FeatureToggle.EXPLORE)) {
+            disarmGeofence(appCtx, "disabled")
+            ExploreNetworkWatcher.disarm()
+            return
+        }
+        if (isNightTime()) {
+            disarmGeofence(appCtx, "startup")
+            ExploreNetworkWatcher.disarm()
+            ExploreNightRestartWorker.schedule(appCtx)
+            return
+        }
+        ExploreNightRestartWorker.cancel(appCtx)
+        ExploreNetworkWatcher.arm(appCtx)
+        runCatching { registerGeofence(appCtx) }
+        ExploreRecheckWorker.scheduleNightPause(appCtx)
+    }
+
     fun start(context: Context) {
         val appCtx = context.applicationContext
         if (!isFeatureEnabled(appCtx, FeatureToggle.EXPLORE)) {
@@ -863,6 +919,8 @@ object ExploreLocationTracker {
         if (isNightTime()) {
             setTrackerStatus(TrackerStatus.PAUSED_NIGHT)
             _trackerInfo.value = _trackerInfo.value.copy(isNight = true, isEnabled = false)
+            disarmGeofence(appCtx, "start")
+            ExploreNetworkWatcher.disarm()
             ExploreNightRestartWorker.schedule(appCtx)
             return
         }
@@ -1394,10 +1452,13 @@ object ExploreLocationTracker {
 
         if (!isFeatureEnabled(appCtx, FeatureToggle.EXPLORE)) {
             ExploreNightRestartWorker.cancel(appCtx)
+            ExploreRecheckWorker.cancelNightPause(appCtx)
             setTrackerStatus(TrackerStatus.DISABLED)
         } else if (isNightTime()) {
             setTrackerStatus(TrackerStatus.PAUSED_NIGHT)
             _trackerInfo.value = _trackerInfo.value.copy(isNight = true)
+            disarmGeofence(appCtx, "stop")
+            ExploreNetworkWatcher.disarm()
             ExploreNightRestartWorker.schedule(appCtx)
         } else if (_trackerStatus.value != TrackerStatus.STOPPED_HOME) {
             setTrackerStatus(TrackerStatus.INACTIVE)
