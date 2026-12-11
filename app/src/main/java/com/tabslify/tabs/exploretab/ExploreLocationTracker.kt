@@ -190,8 +190,10 @@ object ExploreLocationTracker {
     private const val NIGHT_END_HOUR = 5
 
     private const val MAX_ACCURACY_METERS = 50f
+    private const val MAX_ACCURACY_VEHICLE_METERS = 150f
     private const val MAX_VERTICAL_ACCURACY_METERS = 15f
     private const val UNIVERSAL_SPEED_CEILING_MPS = 55f
+    private const val MOVEMENT_RESTART_MIN_INTERVAL_MS = 2 * 60_000L
     private const val AR_UPDATE_INTERVAL_MS = 30_000L
     private const val STILL_BATCH_INTERVAL_MS = 5 * 60_000L
     private const val AR_CONFIDENCE_FLOOR = 50
@@ -233,6 +235,9 @@ object ExploreLocationTracker {
 
     @Volatile
     private var lastGeofenceTransitionAt = 0L
+
+    @Volatile
+    private var lastMovementRestartAt = 0L
 
     @Volatile
     private var lastLeftHomeRejectLogAt = 0L
@@ -411,6 +416,9 @@ object ExploreLocationTracker {
 
         if (!serviceRunning && !backgroundLocationRequested) {
             setTrackerStatus(TrackerStatus.WAITING_GEOFENCE)
+            if (presence(appCtx) == PRESENCE_HOME) {
+                startActivityRecognitionUpdates(appCtx)
+            }
         }
 
         startDecision(appCtx, "recheck")
@@ -1093,6 +1101,10 @@ object ExploreLocationTracker {
             logEvent(appCtx, "AR", mode, most.confidence, candidates + suffix, result.time)
         }
 
+        if ((confident || held) && isMovementMode(mode)) {
+            onMovementDetected(appCtx, mode)
+        }
+
         val profile = requestProfile(mode)
         currentMode = mode
         if (locationCallback != null && profile != currentProfile) {
@@ -1185,10 +1197,18 @@ object ExploreLocationTracker {
 
         val activityInfo = _currentActivity.value
 
-        if (loc.accuracy > MAX_ACCURACY_METERS) {
+        val accuracyCeiling = if (
+            activityInfo.mode == "IN_VEHICLE" &&
+            (activityInfo.confidence >= AR_CONFIDENCE_FLOOR || activityInfo.held)
+        ) {
+            MAX_ACCURACY_VEHICLE_METERS
+        } else {
+            MAX_ACCURACY_METERS
+        }
+        if (loc.accuracy > accuracyCeiling) {
             logEvent(
                 context, "REJECT_ACCURACY", activityInfo.mode, activityInfo.confidence,
-                "acc=%.1f limit=%.1f".format(loc.accuracy, MAX_ACCURACY_METERS)
+                "acc=%.1f limit=%.1f".format(loc.accuracy, accuracyCeiling)
             )
             return
         }
@@ -1302,6 +1322,41 @@ object ExploreLocationTracker {
         }
     }
 
+    private fun isMovementMode(mode: String): Boolean =
+        mode == "WALKING" || mode == "ON_FOOT" || mode == "ON_BICYCLE" || mode == "IN_VEHICLE"
+
+    private fun onMovementDetected(context: Context, mode: String) {
+        val appCtx = context.applicationContext
+        val now = System.currentTimeMillis()
+        if (now - lastMovementRestartAt < MOVEMENT_RESTART_MIN_INTERVAL_MS) return
+        if (!isFeatureEnabled(appCtx, FeatureToggle.EXPLORE)) return
+        if (isNightTime()) return
+        lastMovementRestartAt = now
+        if (presence(appCtx) == PRESENCE_HOME) {
+            logEvent(appCtx, "AR_RECHECK", mode, 0, "Bewegung am Heimstandort")
+            recheck(appCtx, "ar-$mode")
+        } else if (!serviceRunning) {
+            logEvent(
+                appCtx, "SELF_HEAL", mode, 0,
+                "FGS-Neustart bei Bewegung (bg=$backgroundLocationRequested)"
+            )
+            startTracking(appCtx)
+        }
+    }
+
+    fun selfHealStall(context: Context): Boolean {
+        val appCtx = context.applicationContext
+        if (!isFeatureEnabled(appCtx, FeatureToggle.EXPLORE)) return false
+        if (isNightTime() || serviceRunning) return false
+        if (presence(appCtx) == PRESENCE_HOME) return false
+        logEvent(
+            appCtx, "SELF_HEAL", "STALL", 0,
+            "Tracking-Neustart nach Stall (bg=$backgroundLocationRequested)"
+        )
+        startTracking(appCtx)
+        return true
+    }
+
     fun stop(context: Context) {
         stopInternal(context.applicationContext, cancelDecision = true)
     }
@@ -1324,7 +1379,11 @@ object ExploreLocationTracker {
         currentMode = "UNKNOWN"
         currentProfile = requestProfile("UNKNOWN")
         stopBackgroundLocationUpdates(appCtx)
-        stopActivityRecognitionUpdates(appCtx)
+        val keepArForDeparture = isFeatureEnabled(appCtx, FeatureToggle.EXPLORE) && !isNightTime() &&
+            _trackerStatus.value == TrackerStatus.STOPPED_HOME
+        if (!keepArForDeparture) {
+            stopActivityRecognitionUpdates(appCtx)
+        }
         ExploreWorker.cancel(appCtx)
         serviceRunning = false
 

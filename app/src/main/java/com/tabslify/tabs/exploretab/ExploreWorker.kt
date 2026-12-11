@@ -27,6 +27,7 @@ class ExploreWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
         val latest = runCatching { repo.latestPointTimestamp() }.getOrNull()
         if (latest == null) {
             logExploreStallEvent(repo, EXPLORE_STALE_AFTER_MS)
+            ExploreLocationTracker.selfHealStall(appCtx)
             return Result.success()
         }
         val staleMs = System.currentTimeMillis() - latest
@@ -35,7 +36,9 @@ class ExploreWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
         }
 
         logExploreStallEvent(repo, staleMs)
-        notifyTrackingStalled(appCtx, staleMs)
+        if (!ExploreLocationTracker.selfHealStall(appCtx)) {
+            notifyTrackingStalled(appCtx, staleMs)
+        }
         return Result.success()
     }
 
