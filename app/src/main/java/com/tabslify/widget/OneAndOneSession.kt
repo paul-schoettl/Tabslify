@@ -2,6 +2,7 @@ package com.tabslify.widget
 
 import android.content.Context
 import android.util.Base64
+import androidx.core.content.edit
 import com.tabslify.core.functions.EnvelopeCrypto
 import com.tabslify.core.functions.resolvePcSecret
 import com.tabslify.core.logging.Log
@@ -27,8 +28,33 @@ object OneAndOneSession {
     private const val KEY_OFFLINE = "oneandone-offline"
     private const val KEY_NO_SESSION = "oneandone-no-session"
     private const val KEY_HTTP = "oneandone-cloud-http"
+    private const val KEY_EXPIRED = "oneandone-expired"
+    private const val PREFS = "oneandone_session"
+    private const val KEY_COOLDOWN_UNTIL = "expired_until"
+    private const val EXPIRED_COOLDOWN_MS = 60 * 60_000L
 
     data class Credentials(val identity: String, val session: String)
+
+    fun inCooldown(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getLong(KEY_COOLDOWN_UNTIL, 0L) > System.currentTimeMillis()
+
+    fun noteExpired(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit { putLong(KEY_COOLDOWN_UNTIL, System.currentTimeMillis() + EXPIRED_COOLDOWN_MS) }
+        LogThrottle.warn(
+            TAG,
+            KEY_EXPIRED,
+            "1&1-Session abgelaufen – direkter Abruf für 60 min pausiert"
+        )
+    }
+
+    fun clearCooldown(context: Context) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (!prefs.contains(KEY_COOLDOWN_UNTIL)) return
+        prefs.edit { remove(KEY_COOLDOWN_UNTIL) }
+        LogThrottle.recovered(TAG, KEY_EXPIRED, "1&1-Session wieder gültig")
+    }
 
     suspend fun load(context: Context): Credentials? {
         if (!hasValidatedInternet(context)) {
