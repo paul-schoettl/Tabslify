@@ -49,6 +49,14 @@ private fun StatusBarNotification.isGroupSummary(): Boolean {
         (flags and AUTOGROUP_SUMMARY_FLAG) != 0
 }
 
+private fun StatusBarNotification.hasProgressBar(): Boolean {
+    val extras = notification.extras
+    val indeterminate =
+        extras.getBoolean(android.app.Notification.EXTRA_PROGRESS_INDETERMINATE, false)
+    val max = extras.getInt(android.app.Notification.EXTRA_PROGRESS_MAX, 0)
+    return indeterminate || max > 0
+}
+
 private fun contentOf(notification: android.app.Notification): NotificationContent {
     val extras = notification.extras
     val style = runCatching {
@@ -311,7 +319,12 @@ class WhatsAppNotificationListener : NotificationListenerService() {
             super.onNotificationPosted(sbn)
 
             if (sbn.packageName != BuildConfig.APPLICATION_ID && sbn.packageName != "com.android.systemui") {
-                if (listenerConnected) {
+                if (sbn.hasProgressBar()) {
+                    Log.d(
+                        "NotifForwarder",
+                        "skip progress notification ${sbn.packageName} key=${sbn.key}"
+                    )
+                } else if (listenerConnected) {
                     try {
                         activeNotifications?.let {
                             forwardNotificationsToLaptop(
