@@ -8,8 +8,11 @@ import android.net.NetworkRequest
 import com.tabslify.core.logging.Log
 import com.tabslify.core.objects.Config
 import io.github.jan.supabase.realtime.PostgresAction
+import io.github.jan.supabase.realtime.RealtimeChannel
 import io.github.jan.supabase.realtime.channel
 import io.github.jan.supabase.realtime.postgresChangeFlow
+import io.github.jan.supabase.realtime.realtime
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -27,11 +30,19 @@ object LampWidgetSync {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    private val realtimeLock = Any()
+
     @Volatile
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
     @Volatile
     private var realtimeJob: Job? = null
+
+    @Volatile
+    private var realtimeChannel: RealtimeChannel? = null
+
+    @Volatile
+    private var teardownJob: Job? = null
 
     @Volatile
     private var lastNetworkRefreshAt = 0L
@@ -71,6 +82,24 @@ object LampWidgetSync {
         networkCallback = null
         realtimeJob?.cancel()
         realtimeJob = null
+        teardownRealtime()
+    }
+
+    private fun teardownRealtime() {
+        val channel = synchronized(realtimeLock) {
+            val current = realtimeChannel
+            realtimeChannel = null
+            current
+        } ?: return
+        teardownJob = scope.launch {
+            try {
+                Config.client.realtime.removeChannel(channel)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Realtime-Kanal konnte nicht entfernt werden: ${e.message}")
+            }
+        }
     }
 
     private fun startNetworkObserver(appContext: Context) {
@@ -106,45 +135,53 @@ object LampWidgetSync {
     }
 
     private fun startRealtime(appContext: Context) {
-        if (realtimeJob != null) return
-        realtimeJob = scope.launch {
-            runCatching {
-                val channel = Config.client.channel(CHANNEL_NAME)
-                channel.postgresChangeFlow<PostgresAction.Update>(schema = "public") {
-                    table = "lamp_state"
-                }.onEach { change ->
-                    applyRecord(appContext, change.record.toString())
-                }.launchIn(this)
-                channel.postgresChangeFlow<PostgresAction.Insert>(schema = "public") {
-                    table = "lamp_state"
-                }.onEach { change ->
-                    applyRecord(appContext, change.record.toString())
-                }.launchIn(this)
-                channel.postgresChangeFlow<PostgresAction.Update>(schema = "public") {
-                    table = "hose_state"
-                }.onEach { change ->
-                    applyHoseRecord(appContext, change.record.toString())
-                }.launchIn(this)
-                channel.postgresChangeFlow<PostgresAction.Insert>(schema = "public") {
-                    table = "hose_state"
-                }.onEach { change ->
-                    applyHoseRecord(appContext, change.record.toString())
-                }.launchIn(this)
-                channel.postgresChangeFlow<PostgresAction.Update>(schema = "public") {
-                    table = "shutter_state"
-                }.onEach { change ->
-                    applyShutterRecord(appContext, change.record.toString())
-                }.launchIn(this)
-                channel.postgresChangeFlow<PostgresAction.Insert>(schema = "public") {
-                    table = "shutter_state"
-                }.onEach { change ->
-                    applyShutterRecord(appContext, change.record.toString())
-                }.launchIn(this)
-                channel.subscribe(blockUntilSubscribed = true)
-                Log.i(TAG, "Lampen-Realtime aktiv")
-            }.onFailure {
-                Log.w(TAG, "Lampen-Realtime startet nicht: ${it.message}")
-                realtimeJob = null
+        synchronized(realtimeLock) {
+            if (realtimeJob != null || realtimeChannel != null) return
+            realtimeJob = scope.launch {
+                try {
+                    teardownJob?.join()
+                    val channel = Config.client.channel(CHANNEL_NAME)
+                    synchronized(realtimeLock) { realtimeChannel = channel }
+                    channel.postgresChangeFlow<PostgresAction.Update>(schema = "public") {
+                        table = "lamp_state"
+                    }.onEach { change ->
+                        applyRecord(appContext, change.record.toString())
+                    }.launchIn(this)
+                    channel.postgresChangeFlow<PostgresAction.Insert>(schema = "public") {
+                        table = "lamp_state"
+                    }.onEach { change ->
+                        applyRecord(appContext, change.record.toString())
+                    }.launchIn(this)
+                    channel.postgresChangeFlow<PostgresAction.Update>(schema = "public") {
+                        table = "hose_state"
+                    }.onEach { change ->
+                        applyHoseRecord(appContext, change.record.toString())
+                    }.launchIn(this)
+                    channel.postgresChangeFlow<PostgresAction.Insert>(schema = "public") {
+                        table = "hose_state"
+                    }.onEach { change ->
+                        applyHoseRecord(appContext, change.record.toString())
+                    }.launchIn(this)
+                    channel.postgresChangeFlow<PostgresAction.Update>(schema = "public") {
+                        table = "shutter_state"
+                    }.onEach { change ->
+                        applyShutterRecord(appContext, change.record.toString())
+                    }.launchIn(this)
+                    channel.postgresChangeFlow<PostgresAction.Insert>(schema = "public") {
+                        table = "shutter_state"
+                    }.onEach { change ->
+                        applyShutterRecord(appContext, change.record.toString())
+                    }.launchIn(this)
+                    channel.subscribe(blockUntilSubscribed = true)
+                    Log.i(TAG, "Lampen-Realtime aktiv")
+                } catch (e: CancellationException) {
+                    teardownRealtime()
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "Lampen-Realtime startet nicht: ${e.message}")
+                    synchronized(realtimeLock) { realtimeJob = null }
+                    teardownRealtime()
+                }
             }
         }
     }
