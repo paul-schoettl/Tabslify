@@ -1278,14 +1278,16 @@ fun startTriggerListener(context: Context) {
                                 }
                                 writer.println("ACCEPTED")
                             } else {
-                                showSimpleNotificationExtern(
-                                    "❌ Auth fehlgeschlagen",
-                                    "Ungültiger TOTP-Code von $pcName",
-                                    10.seconds,
-                                    context
-                                )
+                                if (allowBadTotpNotification()) {
+                                    showSimpleNotificationExtern(
+                                        "❌ Auth fehlgeschlagen",
+                                        "Ungültiger TOTP-Code von $pcName",
+                                        10.seconds,
+                                        context
+                                    )
+                                }
+                                Log.w("CLOUDSA", "Trigger: ungültiger TOTP von $pcName - Sync bleibt aktiv")
                                 writer.println("REJECTED")
-                                stopAllSyncServices(context)
                             }
                         }
                     } else {
@@ -1305,7 +1307,7 @@ fun startTriggerListener(context: Context) {
                 }
                 else -> {
                     writer.println("REJECTED")
-                    stopAllSyncServices(context)
+                    Log.d("CLOUDSA", "Trigger: unbekanntes Kommando (${command?.take(24)?.replace('\n', ' ') ?: "leer"}) - ignoriert")
                 }
             }
         } finally {
@@ -1326,6 +1328,16 @@ private const val TRIGGER_PROBE_INTERVAL_MS = 30_000L
 private const val TRIGGER_PROBE_TIMEOUT_MS = 3_000
 private const val TRIGGER_PROBE_FAILURES = 2
 private const val TRIGGER_CLIENT_TIMEOUT_MS = 15_000
+private const val BAD_TOTP_NOTIFY_WINDOW_MS = 10 * 60_000L
+
+@Volatile private var lastBadTotpNotifyAt = 0L
+
+private fun allowBadTotpNotification(): Boolean {
+    val now = System.currentTimeMillis()
+    if (now - lastBadTotpNotifyAt < BAD_TOTP_NOTIFY_WINDOW_MS) return false
+    lastBadTotpNotifyAt = now
+    return true
+}
 
 private fun isTriggerListenerResponsive(timeoutMs: Int): Boolean {
     return try {
