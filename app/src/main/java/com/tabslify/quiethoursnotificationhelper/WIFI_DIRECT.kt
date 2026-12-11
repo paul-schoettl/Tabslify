@@ -1144,18 +1144,19 @@ fun registerWifiReconnectReceiver(context: Context) {
                 syncScope.launch { insertMobileIpToSupabase(localIp) }
             }
 
+            val isWifi = cm.getNetworkCapabilities(network)
+                ?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+            if (!isWifi) return
+
+            resetReconnectBackoff()
+
             val now = System.currentTimeMillis()
             if (now - lastTriggerTime < MIN_TRIGGER_INTERVAL) return
             lastTriggerTime = now
 
-            val isWifi = cm.getNetworkCapabilities(network)
-                ?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
-            if (isWifi) {
-                checkIfNearLocation(appContext, unknownLocationCountsAsHome = false) { atHome ->
-                    if (atHome && !isLaptopConnected) {
-                        resetReconnectBackoff()
-                        syncTodosWithLaptop(appContext)
-                    }
+            checkIfNearLocation(appContext, unknownLocationCountsAsHome = false) { atHome ->
+                if (atHome && !isLaptopConnected) {
+                    syncTodosWithLaptop(appContext)
                 }
             }
         }
@@ -1466,7 +1467,12 @@ private suspend fun CoroutineScope.triggerConnectedHeartbeat(ctx: Context) {
 
 private suspend fun CoroutineScope.triggerReconnectHeartbeat(ctx: Context) {
     while (coroutineContext.isActive) {
-        if (!isLaptopConnected && laptopIp.isNotEmpty() && !reconnectSuspended) {
+        if (!isLaptopConnected && laptopIp.isNotEmpty()) {
+            if (reconnectSuspended) {
+                delay(RECONNECT_BACKOFF_MAX.milliseconds)
+                resetReconnectBackoff()
+                continue
+            }
             syncTodosWithLaptop(ctx)
             delay(reconnectBackoff.milliseconds)
         } else {
