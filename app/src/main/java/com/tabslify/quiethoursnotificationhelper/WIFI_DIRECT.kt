@@ -1573,11 +1573,12 @@ fun stopAllSyncServices(context: Context) {
 
     listOf(
         mediaCommandJob, mediaStateJob, aiResponseJob, flashcardResponseJob,
-        clipboardJob, executeJob, smsJob, galleryJob
+        clipboardJob, executeJob, smsJob, spotifyHistoryJob, galleryJob
     ).forEach { it?.cancel() }
 
     mediaCommandJob = null; mediaStateJob = null; aiResponseJob = null
     flashcardResponseJob = null; clipboardJob = null; executeJob = null
+    smsJob = null; spotifyHistoryJob = null
     galleryJob = null
 
     val nm = ctx.getSystemService(NotificationManager::class.java)
