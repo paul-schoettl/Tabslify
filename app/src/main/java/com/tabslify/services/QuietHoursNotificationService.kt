@@ -847,9 +847,7 @@ class QuietHoursNotificationService : Service() {
     }
 
     private fun cancelLegacySyncTriggerWork(context: Context) {
-        runCatching {
-            WorkManager.getInstance(context).cancelUniqueWork("sync_trigger_check")
-        }
+        WorkManager.getInstance(context).cancelUniqueWork("sync_trigger_check")
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
