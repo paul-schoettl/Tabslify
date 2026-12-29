@@ -9,6 +9,7 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -286,7 +287,7 @@ def build_prompt(raw: dict, candidates: list[dict], excluded: list[str]) -> str:
     return "\n".join(parts)
 
 
-def call_commandcode(prompt: str, env: dict[str, str], logfile: Path) -> str:
+def call_commandcode(prompt: str, env: dict[str, str], logfile: Path, session_id: str) -> str:
     key = env.get("COMMANDCODE_API_KEY", "").strip()
     if not key:
         raise RuntimeError("COMMANDCODE_API_KEY missing")
@@ -309,6 +310,7 @@ def call_commandcode(prompt: str, env: dict[str, str], logfile: Path) -> str:
             "Authorization": f"Bearer {key}",
             "Accept": "application/json",
             "User-Agent": "opencode/1.1.0",
+            "CommandCode-Session-Id": session_id,
         },
         method="POST",
     )
@@ -384,9 +386,10 @@ def main() -> int:
             prompt = build_prompt(raw, candidates, sorted(excluded))
             model = env.get("COMMANDCODE_MODEL", "deepseek/deepseek-v4.1-flash")
             last_error = None
+            session_id = str(uuid.uuid4())
             for attempt in range(1, 4):
                 try:
-                    content = call_commandcode(prompt, env, args.log)
+                    content = call_commandcode(prompt, env, args.log, session_id)
                     selection = parse_reply(content)
                     video_id = str(selection.get("video_id", "")).strip()
                     reason = str(selection.get("reason", "")).strip()

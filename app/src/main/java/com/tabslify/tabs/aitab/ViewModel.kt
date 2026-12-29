@@ -563,7 +563,8 @@ class AITabViewModel(application: Application) : AndroidViewModel(application) {
                         audioUri = audioAtSend,
                         systemPrompt = systemPrompt,
                         customInstruction = customInstruction,
-                        onToken = onToken
+                        onToken = onToken,
+                        sessionId = chat.id
                     )
                 }
                 val answer = response.ifBlank { ctx.getString(R.string.fehler) }
@@ -653,7 +654,8 @@ class AITabViewModel(application: Application) : AndroidViewModel(application) {
         audioUri: Uri?,
         systemPrompt: String,
         customInstruction: String,
-        onToken: (String) -> Unit
+        onToken: (String) -> Unit,
+        sessionId: String
     ): String {
         if (!isOnline(ctx)) return ctx.getString(R.string.kein_netzwerk)
         return when (mode) {
@@ -688,7 +690,8 @@ class AITabViewModel(application: Application) : AndroidViewModel(application) {
                 provider = AiProvider.COMMANDCODE,
                 onToken = onToken,
                 systemPrompt = systemPrompt,
-                maxTokens = 0
+                maxTokens = 0,
+                sessionId = sessionId
             ) ?: ctx.getString(R.string.fehler)
 
             "OpenRouter" -> sendAiRequest(

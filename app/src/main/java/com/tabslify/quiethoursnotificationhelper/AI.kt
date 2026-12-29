@@ -22,6 +22,7 @@ import java.net.HttpURLConnection
 import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.net.URL
+import java.util.UUID
 
 enum class AiProvider {
     GEMINI, NVIDIA, OPENROUTER, COMMANDCODE
@@ -32,6 +33,7 @@ const val COMMANDCODE_DEFAULT_MODEL = "deepseek/deepseek-v4.1-flash"
 const val NVIDIA_DEFAULT_MODEL = "nvidia/nemotron-3.5-lightning-30b-a3b"
 const val NVIDIA_VISION_MODEL = "thinkingmachines/inkling-2-small"
 private const val COMMANDCODE_PROXY_FUNCTION = "commandcode-proxy"
+private const val COMMANDCODE_SESSION_HEADER = "CommandCode-Session-Id"
 
 enum class AiTarget {
     AITab,
@@ -450,6 +452,12 @@ suspend fun sendOpenrouterMessage(
     onToken = onToken
 )
 
+private fun resolveCommandCodeSessionId(candidate: String?): String {
+    val value = candidate?.trim().orEmpty()
+    val valid = value.length in 1..256 && value.all { it.code in 0x20..0x7E }
+    return if (valid) value else UUID.randomUUID().toString()
+}
+
 suspend fun sendCommandCodeMessage(
     context: Context,
     userMessage: String,
@@ -460,12 +468,17 @@ suspend fun sendCommandCodeMessage(
     maxTokens: Int = 1024,
     reasoningEffort: String? = null,
     directTimeoutMs: Int = 60_000,
-    onToken: ((String) -> Unit)? = null
+    onToken: ((String) -> Unit)? = null,
+    sessionId: String? = null
 ): String? {
     if (!Config.ensureAuthSession()) return "[!ERROR] Supabase login missing"
     val accessToken = Config.client.auth.currentSessionOrNull()?.accessToken
         ?: return "[!ERROR] Supabase login missing"
     val commandCodeKey = Config.userApiKey(context, "commandcode")
+    val headers = buildMap {
+        if (commandCodeKey.isNotEmpty()) put("x-api-key", commandCodeKey)
+        put(COMMANDCODE_SESSION_HEADER, resolveCommandCodeSessionId(sessionId))
+    }
     return sendChatCompletionsMessage(
         ctx = context,
         history = history,
@@ -482,7 +495,7 @@ suspend fun sendCommandCodeMessage(
         directTimeoutMs = directTimeoutMs,
         directUrl = "${Config.SUPABASE_URL}/functions/v1/$COMMANDCODE_PROXY_FUNCTION",
         directApiKey = accessToken,
-        directHeaders = if (commandCodeKey.isEmpty()) emptyMap() else mapOf("x-api-key" to commandCodeKey)
+        directHeaders = headers
     )
 }
 
@@ -498,7 +511,8 @@ suspend fun sendAiRequest(
     model: String? = null,
     onToken: ((String) -> Unit)? = null,
     systemPrompt: String? = null,
-    maxTokens: Int = 1024
+    maxTokens: Int = 1024,
+    sessionId: String? = null
 ): String? {
     val resolvedProvider = provider ?: when (getPreferredAiProvider(context, serviceKey)) {
         "nvidia" -> AiProvider.NVIDIA
@@ -544,7 +558,8 @@ suspend fun sendAiRequest(
             model = model ?: COMMANDCODE_DEFAULT_MODEL,
             pic = pic,
             onToken = onToken,
-            maxTokens = maxTokens
+            maxTokens = maxTokens,
+            sessionId = sessionId
         )
 
         AiProvider.GEMINI -> {

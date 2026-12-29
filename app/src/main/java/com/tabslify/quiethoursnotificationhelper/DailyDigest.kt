@@ -27,6 +27,7 @@ import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.util.Calendar
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlin.math.max
 import kotlin.time.Duration.Companion.milliseconds
@@ -45,6 +46,7 @@ suspend fun runDailyMusicSummary(context: Context) {
 
         val stats = buildSessionStatsText(sessions)
         val useCommandCode = prvt()
+        val commandCodeSessionId = UUID.randomUUID().toString()
         var result = sendAiRequest(
             context,
             userMessage = stats,
@@ -52,7 +54,8 @@ suspend fun runDailyMusicSummary(context: Context) {
             serviceKey = "music_summary",
             provider = if (useCommandCode) AiProvider.COMMANDCODE else AiProvider.NVIDIA,
             model = if (useCommandCode) COMMANDCODE_DEFAULT_MODEL else NVIDIA_DEFAULT_MODEL,
-            onToken = {}
+            onToken = {},
+            sessionId = commandCodeSessionId
         )
         if (useCommandCode && (result == null || result.startsWith("[!ERROR]"))) {
             errorInsert(
