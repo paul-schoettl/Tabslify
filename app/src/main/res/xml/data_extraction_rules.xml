@@ -5,6 +5,7 @@
         <include domain="database" path="." />
 
         <exclude domain="sharedpref" path="pc_secrets.xml" />
+        <exclude domain="sharedpref" path="lan_pairings.xml" />
         <exclude domain="sharedpref" path="pc_uuids.xml" />
         <exclude domain="sharedpref" path="registered_pcs.xml" />
         <exclude domain="sharedpref" path="pending_pcs.xml" />
@@ -41,6 +42,7 @@
         <include domain="database" path="." />
 
         <exclude domain="sharedpref" path="pc_secrets.xml" />
+        <exclude domain="sharedpref" path="lan_pairings.xml" />
         <exclude domain="sharedpref" path="pc_uuids.xml" />
         <exclude domain="sharedpref" path="registered_pcs.xml" />
         <exclude domain="sharedpref" path="pending_pcs.xml" />

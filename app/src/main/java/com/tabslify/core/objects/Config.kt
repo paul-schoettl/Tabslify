@@ -142,6 +142,8 @@ object Config {
     const val INFO_PORT = 8909
     const val SMS_PORT = 8910
     const val GALLERY_PORT = 8911
+    const val LAN_API_PORT = 8912
+    const val MIC_STREAM_PORT = 8914
 
     private const val ITERATIONS = 200_000
     private const val KEY_LENGTH = 256

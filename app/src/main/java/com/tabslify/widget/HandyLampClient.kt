@@ -9,17 +9,14 @@ import com.tabslify.core.functions.PcCommands
 import com.tabslify.core.logging.Log
 import com.tabslify.core.objects.Config
 import com.tabslify.quiethoursnotificationhelper.laptopIp
-import com.tabslify.quiethoursnotificationhelper.laptopName
-import com.tabslify.quiethoursnotificationhelper.resolveSyncSecret
-import com.tabslify.tabs.authenticator.TotpGenerator
+import com.tabslify.quiethoursnotificationhelper.lanPcApiCall
+import com.tabslify.quiethoursnotificationhelper.lanPortOpen
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.query.Columns
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.json.JSONArray
 import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
 import java.time.Instant
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -34,7 +31,6 @@ object HandyLampClient {
     private const val STATE_PREFS = "lamp_widget"
     private const val KEY_ON = "on"
     private const val KEY_GAMING_LOOK = "gaming"
-    private const val API_PORT = 8886
     private const val TOGGLE_ENDPOINT = "/api/switch/toggle?device=lampe"
     private const val STATE_ENDPOINT = "/api/switch/state?device=lampe"
     private const val TOGGLE_CONNECT_TIMEOUT_MS = 5_000
@@ -72,7 +68,7 @@ object HandyLampClient {
     private const val SHUTTER_MOVE_COOLDOWN_MS = 3_000L
 
     @Volatile
-    private var authSecret: String = ""
+    private var appContext: Context? = null
 
     enum class HoseState { UNKNOWN, OFF, ON, P_ONLY, HOSE_ONLY }
 
@@ -511,6 +507,45 @@ object HandyLampClient {
         return HoseResult.QUEUED
     }
 
+    suspend fun reportHosesOff(context: Context, source: String) {
+        applyAuth(context)
+        val lan = PcLan.resolve(context)
+        if (lan != null) {
+            for (host in priorityHosts(context)) {
+                val result = postSwitch(host, false, lan.network)
+                if (result.ok) {
+                    rememberHost(context, host)
+                    val state = result.state?.let { if (it) HoseState.ON else HoseState.OFF }
+                        ?: HoseState.OFF
+                    storeHoses(context, state)
+                    writeHoseSupabaseState(state, source)
+                    return
+                }
+            }
+            val prefix = lan.prefix
+            if (prefix != null && lanAttemptAllowed(context, prefix)) {
+                val hit = findHost(context, prefix, lan.network)
+                if (hit != null) {
+                    val result = postSwitch(hit, false, lan.network)
+                    if (result.ok) {
+                        rememberHost(context, hit)
+                        val state = result.state?.let { if (it) HoseState.ON else HoseState.OFF }
+                            ?: HoseState.OFF
+                        storeHoses(context, state)
+                        writeHoseSupabaseState(state, source)
+                        return
+                    }
+                }
+            }
+            Log.i(TAG, "Lichtschlauch-LAN fehlgeschlagen, nutze Supabase-Fallback")
+        } else {
+            Log.i(TAG, "Lichtschlauch-LAN uebersprungen: kein lokales Netz")
+        }
+        storeHoses(context, HoseState.OFF)
+        writeHoseSupabaseState(HoseState.OFF, source)
+        PcCommands.queueSwitchState(false, source)
+    }
+
     suspend fun toggleBestEffort(context: Context, source: String): Boolean {
         applyAuth(context)
         val lan = PcLan.resolve(context)
@@ -550,11 +585,13 @@ object HandyLampClient {
         } else {
             Log.i(TAG, "Lampen-LAN uebersprungen: kein lokales Netz")
         }
-        val fallback = readSupabaseState()?.let { !it } ?: cachedOn(context)?.let { !it } ?: true
+        val remoteOn = readSupabaseState() ?: cachedOn(context)
+        val gamingLook = readSupabaseGamingLook() ?: cachedGamingLook(context)
+        val fallback = if (gamingLook) true else remoteOn?.let { !it } ?: true
         storeOn(context, fallback)
         storeGamingLook(context, false)
         writeSupabaseState(fallback, source)
-        PcCommands.queueLampState(fallback, source)
+        PcCommands.queueLampToggle(fallback, source)
         return false
     }
 
@@ -631,7 +668,7 @@ object HandyLampClient {
         val hit = scanSubnet(prefix, network)
         if (hit == null) {
             PcLanGate.noteScanFailure(context, prefix)
-            Log.d(TAG, "Kein PC mit Port $API_PORT im Netz $prefix.0/24 gefunden")
+            Log.d(TAG, "Kein PC mit Port ${Config.LAN_API_PORT} im Netz $prefix.0/24 gefunden")
         }
         return hit
     }
@@ -666,21 +703,8 @@ object HandyLampClient {
         return hit.get()
     }
 
-    private fun portOpen(host: String, network: Network? = null): Boolean {
-        val connection = openConnection("http://$host:$API_PORT/", network)
-        return try {
-            connection.requestMethod = "POST"
-            connection.connectTimeout = SCAN_CONNECT_TIMEOUT_MS
-            connection.readTimeout = SCAN_READ_TIMEOUT_MS
-            connection.doOutput = true
-            connection.outputStream.use { it.write(ByteArray(0)) }
-            true
-        } catch (_: Exception) {
-            false
-        } finally {
-            connection.disconnect()
-        }
-    }
+    private fun portOpen(host: String, network: Network? = null): Boolean =
+        lanPortOpen(host, Config.LAN_API_PORT, network, timeoutMs = SCAN_CONNECT_TIMEOUT_MS)
 
     private data class ToggleResult(val ok: Boolean, val state: Boolean?, val gamingLook: Boolean? = null)
 
@@ -696,28 +720,20 @@ object HandyLampClient {
     }
 
     private fun post(host: String, endpoint: String, network: Network?): ToggleResult {
-        val connection = openConnection("http://$host:$API_PORT$endpoint", network)
-        return try {
-            connection.requestMethod = "POST"
-            connection.connectTimeout = TOGGLE_CONNECT_TIMEOUT_MS
-            connection.readTimeout = TOGGLE_READ_TIMEOUT_MS
-            connection.doOutput = true
-            connection.setRequestProperty("Content-Type", "application/json")
-            applyTotp(connection)
-            connection.outputStream.use { it.write(ByteArray(0)) }
-            val code = connection.responseCode
-            if (code !in 200..299) {
-                Log.w(TAG, "Toggle an $host abgelehnt: HTTP $code")
-                return ToggleResult(false, null)
-            }
-            val body = connection.inputStream.bufferedReader().use { it.readText() }
-            ToggleResult(true, parseToggleState(body), parseToggleGamingLook(body))
-        } catch (e: Exception) {
-            Log.w(TAG, "Toggle an $host fehlgeschlagen: ${e.message}")
-            ToggleResult(false, null)
-        } finally {
-            connection.disconnect()
+        val ctx = appContext ?: return ToggleResult(false, null)
+        val response = lanPcApiCall(
+            context = ctx,
+            host = host,
+            method = "POST",
+            path = endpoint,
+            network = network,
+            timeoutMs = TOGGLE_READ_TIMEOUT_MS
+        ) ?: return ToggleResult(false, null)
+        if (response.status !in 200..299) {
+            Log.w(TAG, "Toggle an $host abgelehnt: HTTP ${response.status}")
+            return ToggleResult(false, null)
         }
+        return ToggleResult(true, parseToggleState(response.body), parseToggleGamingLook(response.body))
     }
 
     private fun parseToggleState(body: String): Boolean? = runCatching {
@@ -735,20 +751,17 @@ object HandyLampClient {
         network: Network? = null,
         endpoint: String = STATE_ENDPOINT
     ): LampState? {
-        val connection = openConnection("http://$host:$API_PORT$endpoint", network)
-        return try {
-            connection.requestMethod = "GET"
-            connection.connectTimeout = STATE_CONNECT_TIMEOUT_MS
-            connection.readTimeout = STATE_READ_TIMEOUT_MS
-            connection.setRequestProperty("Accept", "application/json")
-            applyTotp(connection)
-            if (connection.responseCode !in 200..299) return null
-            parseStateBody(connection.inputStream.bufferedReader().use { it.readText() })
-        } catch (_: Exception) {
-            null
-        } finally {
-            connection.disconnect()
-        }
+        val ctx = appContext ?: return null
+        val response = lanPcApiCall(
+            context = ctx,
+            host = host,
+            method = "GET",
+            path = endpoint,
+            network = network,
+            timeoutMs = STATE_READ_TIMEOUT_MS
+        ) ?: return null
+        if (response.status !in 200..299) return null
+        return parseStateBody(response.body)
     }
 
     private fun parseStateBody(body: String): LampState? = runCatching {
@@ -767,61 +780,48 @@ object HandyLampClient {
     }.getOrNull()
 
     private fun getHoseState(host: String, network: Network? = null): HoseState? {
-        val connection = openConnection("http://$host:$API_PORT$HOSE_STATE_ENDPOINT", network)
-        return try {
-            connection.requestMethod = "GET"
-            connection.connectTimeout = STATE_CONNECT_TIMEOUT_MS
-            connection.readTimeout = STATE_READ_TIMEOUT_MS
-            connection.setRequestProperty("Accept", "application/json")
-            applyTotp(connection)
-            if (connection.responseCode !in 200..299) return null
-            parseHoseStateBody(connection.inputStream.bufferedReader().use { it.readText() })
-        } catch (_: Exception) {
-            null
-        } finally {
-            connection.disconnect()
-        }
+        val ctx = appContext ?: return null
+        val response = lanPcApiCall(
+            context = ctx,
+            host = host,
+            method = "GET",
+            path = HOSE_STATE_ENDPOINT,
+            network = network,
+            timeoutMs = STATE_READ_TIMEOUT_MS
+        ) ?: return null
+        if (response.status !in 200..299) return null
+        return parseHoseStateBody(response.body)
     }
 
     private fun getShutterSnap(host: String, network: Network? = null): ShutterSnap? {
-        val connection = openConnection("http://$host:$API_PORT$SHUTTER_STATE_ENDPOINT", network)
-        return try {
-            connection.requestMethod = "GET"
-            connection.connectTimeout = SHUTTER_CONNECT_TIMEOUT_MS
-            connection.readTimeout = SHUTTER_READ_TIMEOUT_MS
-            connection.setRequestProperty("Accept", "application/json")
-            applyTotp(connection)
-            if (connection.responseCode !in 200..299) return null
-            parseShutterBody(connection.inputStream.bufferedReader().use { it.readText() })
-        } catch (_: Exception) {
-            null
-        } finally {
-            connection.disconnect()
-        }
+        val ctx = appContext ?: return null
+        val response = lanPcApiCall(
+            context = ctx,
+            host = host,
+            method = "GET",
+            path = SHUTTER_STATE_ENDPOINT,
+            network = network,
+            timeoutMs = SHUTTER_READ_TIMEOUT_MS
+        ) ?: return null
+        if (response.status !in 200..299) return null
+        return parseShutterBody(response.body)
     }
 
     private fun postShutterMove(host: String, endpoint: String, network: Network? = null): ShutterSnap? {
-        val connection = openConnection("http://$host:$API_PORT$endpoint", network)
-        return try {
-            connection.requestMethod = "POST"
-            connection.connectTimeout = SHUTTER_MOVE_CONNECT_TIMEOUT_MS
-            connection.readTimeout = SHUTTER_MOVE_READ_TIMEOUT_MS
-            connection.doOutput = true
-            connection.setRequestProperty("Content-Type", "application/json")
-            applyTotp(connection)
-            connection.outputStream.use { it.write(ByteArray(0)) }
-            val code = connection.responseCode
-            if (code !in 200..299) {
-                Log.w(TAG, "Rollladen an $host abgelehnt: HTTP $code")
-                return null
-            }
-            parseShutterBody(connection.inputStream.bufferedReader().use { it.readText() })
-        } catch (e: Exception) {
-            Log.w(TAG, "Rollladen an $host fehlgeschlagen: ${e.message}")
-            null
-        } finally {
-            connection.disconnect()
+        val ctx = appContext ?: return null
+        val response = lanPcApiCall(
+            context = ctx,
+            host = host,
+            method = "POST",
+            path = endpoint,
+            network = network,
+            timeoutMs = SHUTTER_MOVE_READ_TIMEOUT_MS
+        ) ?: return null
+        if (response.status !in 200..299) {
+            Log.w(TAG, "Rollladen an $host abgelehnt: HTTP ${response.status}")
+            return null
         }
+        return parseShutterBody(response.body)
     }
 
     private fun parseShutterBody(body: String): ShutterSnap? = runCatching {
@@ -844,15 +844,6 @@ object HandyLampClient {
         ShutterSnap(percentS, percentN, moving)
     }.getOrNull()
 
-    private fun openConnection(url: String, network: Network?): HttpURLConnection {
-        val connection = if (network != null) {
-            network.openConnection(URL(url))
-        } else {
-            URL(url).openConnection()
-        }
-        return connection as HttpURLConnection
-    }
-
     private fun parseHoseStateBody(body: String): HoseState = runCatching {
         val devices = JSONObject(body).optJSONArray("devices") ?: return@runCatching HoseState.UNKNOWN
         var p: Boolean? = null
@@ -874,27 +865,7 @@ object HandyLampClient {
         }
     }.getOrDefault(HoseState.UNKNOWN)
 
-    private fun resolveSecret(context: Context): String {
-        val secrets = context.getSharedPreferences("pc_secrets", Context.MODE_PRIVATE)
-        val registered = context.getSharedPreferences("registered_pcs", Context.MODE_PRIVATE)
-        val names = linkedSetOf<String>()
-        if (laptopName.isNotBlank()) names.add(laptopName)
-        names.addAll(registered.all.keys)
-        names.addAll(secrets.all.keys)
-        for (name in names) {
-            resolveSyncSecret(context, name)?.let { if (it.isNotBlank()) return it }
-        }
-        return ""
-    }
-
     private fun applyAuth(context: Context) {
-        authSecret = resolveSecret(context)
-    }
-
-    private fun applyTotp(connection: HttpURLConnection) {
-        val secret = authSecret
-        if (secret.isNotBlank()) {
-            connection.setRequestProperty("X-Tabslify-Totp", TotpGenerator.generateTOTP(secret))
-        }
+        appContext = context.applicationContext
     }
 }

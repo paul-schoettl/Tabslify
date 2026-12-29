@@ -92,6 +92,7 @@ import com.tabslify.core.logging.Log
 import com.tabslify.core.ui.TextPrimary
 import com.tabslify.core.ui.TextSecondary
 import com.tabslify.core.ui.streamVollbild
+import com.tabslify.quiethoursnotificationhelper.resolveLanStreamRoot
 import com.tabslify.tabs.exploretab.ExploreLocationTracker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -194,7 +195,8 @@ fun StreamdScreen(profile: StreamProfile, onBack: () -> Unit) {
             desiredCodec = effectiveCodec,
             desiredFps = desiredFps,
             desiredBitrate = desiredBitrate,
-            authCode = { streamTotp(context, profile.pcName) }
+            authCode = { streamTotp(context, profile.pcName) },
+            pairingRoot = { resolveLanStreamRoot(context, profile.pcName) }
         )
     }
     val audio = remember { StreamdAudio() }
@@ -331,9 +333,9 @@ fun StreamdScreen(profile: StreamProfile, onBack: () -> Unit) {
             vpnActive = streamVpnActive(context)
         }
         var probe = if (onHomeNetwork) {
-            withContext(Dispatchers.IO) { streamTcpProbe(profile.host, profile.port, attempts = 1, timeoutMs = 1200) }
+            withContext(Dispatchers.IO) { streamTcpProbe(context, profile.host, profile.port, profile.pcName, attempts = 1, timeoutMs = 1200) }
         } else {
-            withContext(Dispatchers.IO) { streamTcpProbe(profile.host, profile.port) }
+            withContext(Dispatchers.IO) { streamTcpProbe(context, profile.host, profile.port, profile.pcName) }
         }
         if (!probe.reachable && !vpnActive && streamHasWireguardPermission(context)) {
             status = StreamStatus.VPN_START
@@ -342,7 +344,7 @@ fun StreamdScreen(profile: StreamProfile, onBack: () -> Unit) {
             vpnActive = streamVpnActive(context)
             if (started) {
                 probe = withContext(Dispatchers.IO) {
-                    streamTcpProbe(profile.host, profile.port, attempts = 2)
+                    streamTcpProbe(context, profile.host, profile.port, profile.pcName, attempts = 2)
                 }
             }
         }
@@ -934,6 +936,7 @@ fun StreamdScreen(profile: StreamProfile, onBack: () -> Unit) {
     if (filesDialog) {
         StreamdFiles(
             host = profile.host,
+            pcName = profile.pcName,
             authCode = { streamTotp(context, profile.pcName) },
             onClose = { filesDialog = false }
         )

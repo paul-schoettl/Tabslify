@@ -675,7 +675,7 @@ class AITabViewModel(application: Application) : AndroidViewModel(application) {
                 } else {
                     "$customInstruction\n\n$userMessage"
                 }
-                askServer(priorMessages, question, model.realname, pic)
+                askServer(ctx, priorMessages, question, model.realname, pic)
             }
 
             "CommandCode" -> sendAiRequest(

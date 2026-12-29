@@ -11,6 +11,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.tabslify.core.activities.MainActivity
 import com.tabslify.core.objects.Config
+import com.tabslify.quiethoursnotificationhelper.lanSendToLaptop
 import com.tabslify.quiethoursnotificationhelper.laptopIp
 import com.tabslify.tabs.audiorecordertab.AudioForegroundService
 import org.json.JSONObject
@@ -92,32 +93,31 @@ fun postVoiceTapNotification(context: Context): Boolean {
     }
 }
 
-fun replyVoice(obj: JSONObject) {
+suspend fun replyVoice(obj: JSONObject, context: Context) {
     if (laptopIp.isEmpty()) return
-    val bytes = obj.toString().toByteArray(Charsets.UTF_8)
-    val prefixed = ByteBuffer.allocate(4).putInt(bytes.size).array() + bytes
     try {
-        Socket().use { sock ->
-            sock.connect(InetSocketAddress(laptopIp, Config.EXECUTE_RESPONSE_PORT), 3000)
-            sock.getOutputStream().use { out ->
-                out.write(prefixed)
-                out.flush()
-            }
-        }
+        lanSendToLaptop(
+            context = context,
+            payload = obj.toString().toByteArray(Charsets.UTF_8),
+            port = Config.EXECUTE_RESPONSE_PORT,
+            expectResponse = false,
+            timeoutMs = 3_000
+        )
     } catch (_: Exception) {
     }
 }
 
-fun uploadVoiceFile(file: File): Boolean {
+suspend fun uploadVoiceFile(file: File, context: Context): Boolean {
     return !(laptopIp.isEmpty() || !file.exists()) && try {
-        Socket().use { sock ->
-            sock.connect(InetSocketAddress(laptopIp, Config.VOICE_PORT), 3000)
-            sock.getOutputStream().use { out ->
-                out.write("${file.name}|audio/mp4\n".toByteArray(Charsets.UTF_8))
-                file.inputStream().use { it.copyTo(out) }
-                out.flush()
-            }
-        }
+        val header = "${file.name}|audio/mp4\n".toByteArray(Charsets.UTF_8)
+        val payload = header + file.readBytes()
+        lanSendToLaptop(
+            context = context,
+            payload = payload,
+            port = Config.VOICE_PORT,
+            expectResponse = false,
+            timeoutMs = 15_000
+        )
         true
     } catch (_: Exception) {
         false

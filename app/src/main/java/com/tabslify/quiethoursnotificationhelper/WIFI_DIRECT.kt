@@ -45,13 +45,17 @@ import com.google.firebase.ai.type.content
 import com.tabslify.BuildConfig
 import com.tabslify.R
 import com.tabslify.core.activities.Tabslify.Companion.coroutineExceptionHandler
+import com.tabslify.core.functions.MicStreamState
 import com.tabslify.core.functions.VoiceState
+import com.tabslify.core.functions.cancelMicStreamNotification
 import com.tabslify.core.functions.errorInsert
 import com.tabslify.core.functions.isNetworkFailure
 import com.tabslify.core.functions.isTransientFailure
+import com.tabslify.core.functions.postMicStreamTapNotification
 import com.tabslify.core.functions.postVoiceTapNotification
 import com.tabslify.core.functions.replyVoice
 import com.tabslify.core.functions.showSimpleNotificationExtern
+import com.tabslify.core.functions.tryStartMicStreamService
 import com.tabslify.core.functions.tryStartVoiceService
 import com.tabslify.core.functions.uploadVoiceFile
 import com.tabslify.core.functions.voiceFile
@@ -73,12 +77,12 @@ import com.tabslify.tabs.aitab.ChatMessage
 import com.tabslify.tabs.audiorecordertab.AudioForegroundService
 import com.tabslify.tabs.authenticator.TotpGenerator.base32Encode
 import com.tabslify.tabs.authenticator.TotpGenerator.deriveTotpSecretFromUuid
-import com.tabslify.tabs.authenticator.TotpGenerator.generateTOTP
 import com.tabslify.tabs.mediaplayer.AlgorithmicPlaylistRegistry
 import com.tabslify.tabs.mediaplayer.ListenSession
 import com.tabslify.tabs.mediaplayer.MediaAnalyticsManager
 import com.tabslify.tabs.mediaplayer.MediaAnalyticsManager.getSessions
 import com.tabslify.tabs.school.Vokabel
+import com.tabslify.widget.PcLan
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.query.Columns
 import kotlinx.coroutines.CompletableDeferred
@@ -102,6 +106,7 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.BufferedReader
+import java.io.BufferedInputStream
 import java.io.Closeable
 import java.io.IOException
 import java.io.InputStreamReader
@@ -122,6 +127,7 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -434,7 +440,24 @@ fun onPcCallSuccess() {
     reconnectAttempted = false
     laptopUnreachableNotified = false
     missingIpNotified = false
+    backgroundSessionRetryAfter = 0L
     resetReconnectBackoff()
+}
+
+private suspend fun ensureBackgroundAuthSession(): Boolean {
+    val now = System.currentTimeMillis()
+    if (now < backgroundSessionRetryAfter) return false
+    if (Config.ensureAuthSession()) {
+        backgroundSessionRetryAfter = 0L
+        return true
+    }
+    backgroundSessionRetryAfter = now + SUPABASE_BACKGROUND_SESSION_RETRY_MS
+    logWarnThrottled(
+        "supabase-bg-session",
+        "Supabase-Session im Hintergrund nicht verfügbar",
+        30 * 60_000L
+    )
+    return false
 }
 
 fun resetReconnectBackoff() {
@@ -467,7 +490,7 @@ private fun notifyLaptopUnreachableOnce(context: Context, e: Exception) {
 
 private fun notifyMissingIpOnce(context: Context, detail: String) {
     if (missingIpNotified) {
-        logWarnThrottled("missing-ip", "Keine IP gefunden: $detail", 10 * 60_000L)
+        logWarnThrottled("missing-ip", "Keine IP gefunden: $detail", 30 * 60_000L)
         return
     }
     missingIpNotified = true
@@ -592,6 +615,8 @@ private const val KEY_LAST_LAPTOP = "last_laptop_name"
 private var lastPushedState: String = ""
 
 private var networkCallback: ConnectivityManager.NetworkCallback? = null
+@Volatile
+private var activeWifiNetwork: Network? = null
 private var pendingSyncJob: Job? = null
 private var lastTriggerTime = 0L
 private const val MIN_TRIGGER_INTERVAL = 15_000L
@@ -600,6 +625,9 @@ private const val RECONNECT_BACKOFF_MAX = 1_800_000L
 private const val TRIGGER_HEARTBEAT_CONNECTED_MS = 60_000L
 private const val TRIGGER_HEARTBEAT_IDLE_MS = 60_000L
 private const val MAX_RECONNECT_FAILURES = 6
+private const val SUPABASE_BACKGROUND_SESSION_RETRY_MS = 15 * 60_000L
+@Volatile
+private var backgroundSessionRetryAfter = 0L
 @Volatile
 private var reconnectFailures = 0
 @Volatile
@@ -633,6 +661,7 @@ private fun logError(service: String, e: Exception) {
 
 fun ensureReadyForConnect(context: Context) {
     if (!isFeatureEnabled(context, FeatureToggle.LOCAL_NETWORK)) return
+    backgroundSessionRetryAfter = 0L
     syncInProgress.set(false)
     pendingSyncJob?.cancel()
     pendingSyncJob = null
@@ -670,6 +699,7 @@ fun unregisterWifiReconnectReceiver(context: Context) {
         }
     }
     networkCallback = null
+    activeWifiNetwork = null
 }
 
 fun shutdownAllWifiDirectServices(context: Context) {
@@ -780,12 +810,15 @@ private fun launchServer(
                     } catch (_: SocketTimeoutException) {
                         continue
                     } catch (e: SocketException) {
-                        if (isActive) {
+                        val intentional = !isActive || server.isClosed
+                        if (!intentional) {
                             logWarnThrottled(
                                 "$errorTag-socket",
                                 "$errorTag: Socket exception (${e.message}), restarting server",
                                 throwable = e
                             )
+                        } else {
+                            Log.d("CLOUDSA", "$errorTag: Server beendet (${e.message})")
                         }
                         break
                     } catch (e: Exception) {
@@ -945,6 +978,7 @@ suspend fun callVisionRawJpeg(
             var ans: String? = null
             if (!istBrauchbar(nvidiaAntwort) && angemeldet) {
                 sb.setLength(0)
+                val commandCodeSessionId = UUID.randomUUID().toString()
                 for (versuch in 1..2) {
                     if (versuch > 1) delay(1500.milliseconds)
                     val strom = StringBuilder()
@@ -961,7 +995,8 @@ suspend fun callVisionRawJpeg(
                             onToken = { teil ->
                                 strom.append(teil)
                                 onProgress(strom.toString())
-                            }
+                            },
+                            sessionId = commandCodeSessionId
                         )
                     } catch (z: Exception) {
                         if (z is kotlinx.coroutines.CancellationException) throw z
@@ -1117,6 +1152,7 @@ data class AiResponseEntry(
 
 fun startTriggerListenerIfHomeWifi(context: Context) {
     if (!isFeatureEnabled(context, FeatureToggle.LOCAL_NETWORK)) return
+    backgroundSessionRetryAfter = 0L
     startTriggerListener(context)
     registerWifiReconnectReceiver(context)
     startIpReportHeartbeat(context)
@@ -1136,6 +1172,7 @@ fun registerWifiReconnectReceiver(context: Context) {
         } catch (_: Exception) {
         }
     }
+    activeWifiNetwork = null
 
     val callback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
@@ -1148,6 +1185,8 @@ fun registerWifiReconnectReceiver(context: Context) {
                 ?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
             if (!isWifi) return
 
+            activeWifiNetwork = network
+            backgroundSessionRetryAfter = 0L
             resetReconnectBackoff()
 
             val now = System.currentTimeMillis()
@@ -1162,6 +1201,8 @@ fun registerWifiReconnectReceiver(context: Context) {
         }
 
         override fun onLost(network: Network) {
+            if (network != activeWifiNetwork) return
+            activeWifiNetwork = null
             syncInProgress.set(false)
             pendingSyncJob?.cancel()
             if (isLaptopConnected) {
@@ -1215,101 +1256,49 @@ fun startTriggerListener(context: Context) {
         wl.acquire(30_000L)
 
         try {
-            client.soTimeout = TRIGGER_CLIENT_TIMEOUT_MS
-            val reader = BufferedReader(InputStreamReader(client.getInputStream()))
-            val command = reader.readLine()
-            val writer = PrintWriter(client.getOutputStream(), true)
-
-            when {
-                command != null && command.startsWith("CONNECT") -> {
-                    val payload = command.substringAfter("CONNECT:", "")
-                    val parts = payload.split("|")
-                    val pcName = parts.getOrNull(0) ?: ""
-                    val ipv4Regex = Regex("""\d{1,3}(\.\d{1,3}){3}""")
-                    val pcIp = parts.firstOrNull { it.contains(".") && it.matches(ipv4Regex) }
-                        ?: parts.getOrNull(1)
-                        ?: pcName
-                    val totpCode = parts.getOrNull(2) ?: ""
-                    val pcUuid = parts.getOrNull(3) ?: "NO_UUID"
-
-                    if (pcName.isNotEmpty()) {
-                        val prefs = ctx.getSharedPreferences("registered_pcs", MODE_PRIVATE)
-
-                        if (!prefs.contains(pcName)) {
-                            val pendingPrefs = ctx.getSharedPreferences("pending_pcs", MODE_PRIVATE)
-                            pendingPrefs.edit { putString(pcName, "$pcIp|$pcUuid") }
-
+            client.soTimeout = 10_000
+            handleLanConnection(client, ctx, Config.TRIGGER_PORT, inputStream = BufferedInputStream(client.getInputStream())) { message ->
+                val command = String(message.payload, Charsets.UTF_8).trim()
+                when {
+                    command == "PING" -> "PONG".toByteArray(Charsets.UTF_8)
+                    command.startsWith("CONNECT") -> {
+                        val pairing = findLanPairingByRoot(ctx, message.root)
+                        if (pairing == null) {
+                            "REJECTED".toByteArray(Charsets.UTF_8)
+                        } else {
+                            val rawIp = command.substringAfter("CONNECT:", "").trim().substringBefore("|")
+                            val ipv4Regex = Regex("""\d{1,3}(\.\d{1,3}){3}""")
+                            val pcIp = if (ipv4Regex.matches(rawIp)) rawIp else (client.inetAddress?.hostAddress ?: "")
+                            laptopIp = pcIp
+                            laptopName = pairing.pcName
+                            ensureRandomSyncSecret(ctx, pairing.pcName)
                             showSimpleNotificationExtern(
-                                "🆕 Verbindungsanfrage",
-                                "PC $pcName möchte sich verbinden. Bitte im PC Manager freigeben.",
+                                "📡 CONNECT",
+                                "PC ${resolveDisplayName(ctx, pairing.pcName) ?: pairing.pcName} verbunden",
                                 10.seconds,
                                 ctx
                             )
-                            writer.println("PENDING")
-                            stopAllSyncServices(ctx)
-                        } else {
-                            val secret = resolveSyncSecret(ctx, pcName)
-                            val now = System.currentTimeMillis()
-                            val totpValid = secret != null && listOf(
-                                generateTOTP(secret, now - 30000),
-                                generateTOTP(secret, now),
-                                generateTOTP(secret, now + 30000)
-                            ).contains(totpCode)
-
-                            if (totpValid) {
-                                ensureRandomSyncSecret(ctx, pcName)
-                                laptopIp = pcIp
-                                laptopName = pcName
-
-                                showSimpleNotificationExtern(
-                                    "📡 CONNECT",
-                                    "PC ${resolveDisplayName(ctx, pcName) ?: pcName} verbunden",
-                                    10.seconds,
-                                    ctx
-                                )
-
-                                val syncWl =
-                                    pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "TodoSync:SyncWakeLock")
-                                syncWl.acquire(60_000L)
-                                syncScope.launch {
-                                    try {
-                                        syncTodosWithLaptop(ctx, true)
-                                    } finally {
-                                        syncWl.safeRelease()
-                                    }
+                            val syncWl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "TodoSync:SyncWakeLock")
+                            syncWl.acquire(60_000L)
+                            syncScope.launch {
+                                try {
+                                    syncTodosWithLaptop(ctx, true)
+                                } finally {
+                                    syncWl.safeRelease()
                                 }
-                                writer.println("ACCEPTED")
-                            } else {
-                                if (allowBadTotpNotification()) {
-                                    showSimpleNotificationExtern(
-                                        "❌ Auth fehlgeschlagen",
-                                        "Ungültiger TOTP-Code von $pcName",
-                                        10.seconds,
-                                        context
-                                    )
-                                }
-                                Log.w("CLOUDSA", "Trigger: ungültiger TOTP von $pcName - Sync bleibt aktiv")
-                                writer.println("REJECTED")
                             }
+                            "ACCEPTED".toByteArray(Charsets.UTF_8)
                         }
-                    } else {
-                        writer.println("REJECTED")
-                        stopAllSyncServices(context)
                     }
-                }
-
-                command == "PING" -> writer.println("PONG")
-                command == "REQUEST_SESSIONS" -> {
-                    syncScope.launch { sendSessionDataToLaptop(context) }
-                    writer.println("ACCEPTED")
-                }
-                command == "DISCONNECT" -> {
-                    stopAllSyncServices(context)
-                    writer.println("ACCEPTED")
-                }
-                else -> {
-                    writer.println("REJECTED")
-                    Log.d("CLOUDSA", "Trigger: unbekanntes Kommando (${command?.take(24)?.replace('\n', ' ') ?: "leer"}) - ignoriert")
+                    command == "REQUEST_SESSIONS" || command.startsWith("REQUEST_SESSIONS:") -> {
+                        syncScope.launch { sendSessionDataToLaptop(ctx) }
+                        "ACCEPTED".toByteArray(Charsets.UTF_8)
+                    }
+                    command == "DISCONNECT" || command.startsWith("DISCONNECT:") -> {
+                        stopAllSyncServices(ctx)
+                        "ACCEPTED".toByteArray(Charsets.UTF_8)
+                    }
+                    else -> "REJECTED".toByteArray(Charsets.UTF_8)
                 }
             }
         } finally {
@@ -1341,16 +1330,20 @@ private fun allowBadTotpNotification(): Boolean {
     return true
 }
 
-private fun isTriggerListenerResponsive(timeoutMs: Int): Boolean {
+private fun isTriggerListenerResponsive(context: Context?, timeoutMs: Int): Boolean {
+    val ctx = context ?: appContext ?: return false
+    val root = loadLanPairings(ctx).maxByOrNull { it.createdAt }?.root ?: return false
     return try {
-        Socket().use { socket ->
-            socket.connect(InetSocketAddress("127.0.0.1", Config.TRIGGER_PORT), timeoutMs)
-            socket.soTimeout = timeoutMs
-            val writer = PrintWriter(socket.getOutputStream(), true)
-            val reader = BufferedReader(InputStreamReader(socket.getInputStream()))
-            writer.println("PING")
-            reader.readLine() == "PONG"
-        }
+        val response = lanSendMessage(
+            root = root,
+            ip = "127.0.0.1",
+            port = Config.TRIGGER_PORT,
+            direction = LanProtocol.DIR_PC2PHONE,
+            payload = "PING".toByteArray(Charsets.UTF_8),
+            expectResponse = true,
+            timeoutMs = timeoutMs
+        )
+        response != null && String(response, Charsets.UTF_8).trim() == "PONG"
     } catch (_: Exception) {
         false
     }
@@ -1401,7 +1394,12 @@ private fun startTriggerRepairWatch(context: Context) {
                 break
             }
             if (!triggerProbeRunning) break
-            val responsive = isTriggerListenerResponsive(TRIGGER_PROBE_TIMEOUT_MS)
+            if (loadLanPairings(ctx).isEmpty()) {
+                triggerResponsive = null
+                failures = 0
+                continue
+            }
+            val responsive = isTriggerListenerResponsive(ctx, TRIGGER_PROBE_TIMEOUT_MS)
             triggerResponsive = responsive
             if (responsive) {
                 failures = 0
@@ -1467,6 +1465,10 @@ private suspend fun CoroutineScope.triggerConnectedHeartbeat(ctx: Context) {
 
 private suspend fun CoroutineScope.triggerReconnectHeartbeat(ctx: Context) {
     while (coroutineContext.isActive) {
+        if (!hasSyncLanPath(ctx)) {
+            delay(TRIGGER_HEARTBEAT_IDLE_MS.milliseconds)
+            continue
+        }
         if (!isLaptopConnected && laptopIp.isNotEmpty()) {
             if (reconnectSuspended) {
                 delay(RECONNECT_BACKOFF_MAX.milliseconds)
@@ -1629,7 +1631,7 @@ fun stopAllSyncServices(context: Context) {
     }
 }
 
-fun isTriggerPortOpen(): Boolean = isTriggerListenerResponsive(1000)
+fun isTriggerPortOpen(): Boolean = isTriggerListenerResponsive(appContext, 1000)
 
 fun getTriggerListenerStatus(): String {
     val jobActive = triggerJob?.isActive == true
@@ -1646,6 +1648,7 @@ fun getTriggerListenerStatus(): String {
 fun syncTodosWithLaptop(context: Context, connected: Boolean = false) {
     val ctx = context.applicationContext
     if (!isFeatureEnabled(ctx, FeatureToggle.LOCAL_NETWORK)) return
+    if (!connected && !hasSyncLanPath(ctx)) return
     if (triggerJob?.isActive != true) {
         startTriggerListener(ctx)
     }
@@ -1665,6 +1668,13 @@ fun syncTodosWithLaptop(context: Context, connected: Boolean = false) {
             val localip = currentSyncIp(ctx)
             if (localip != null) insertMobileIpToSupabase(localip)
 
+            if (!connected && laptopIp.isNotEmpty() &&
+                !sameLanPrefix(ctx, normalizedLaptopIp(laptopIp))
+            ) {
+                attemptFailed = false
+                return@launch
+            }
+
             if (!connected) {
                 val fetched = withTimeoutOrNull(35_000L.milliseconds) {
                     fetchIpFromSupabase()
@@ -1681,59 +1691,51 @@ fun syncTodosWithLaptop(context: Context, connected: Boolean = false) {
                 laptopIp = fetched
             }
 
-            val currentIp = if (laptopIp.contains("|")) {
-                val parts = laptopIp.split("|")
-                parts.firstOrNull { it.matches(Regex("""\d{1,3}(\.\d{1,3}){3}""")) } ?: parts.getOrNull(1) ?: laptopIp
-            } else laptopIp
+            val currentIp = normalizedLaptopIp(laptopIp)
 
             if (currentIp.isEmpty()) {
                 notifyMissingIpOnce(context, "IP ist leer nach Bereinigung")
                 return@launch
             }
+            if (!connected && !sameLanPrefix(ctx, currentIp)) {
+                attemptFailed = false
+                return@launch
+            }
 
             val uuidPrefs = context.getSharedPreferences("pc_uuids", MODE_PRIVATE)
             if (laptopName.isEmpty()) {
-                laptopName = context.getSharedPreferences(PREFS_SYNC, MODE_PRIVATE)
-                    .getString(KEY_LAST_LAPTOP, "").orEmpty()
-                    .ifEmpty { uuidPrefs.all.keys.firstOrNull().orEmpty() }
+                laptopName = loadLanPairings(context).maxByOrNull { it.createdAt }?.pcName
+                    ?: context.getSharedPreferences(PREFS_SYNC, MODE_PRIVATE)
+                        .getString(KEY_LAST_LAPTOP, "").orEmpty()
+                        .ifEmpty { uuidPrefs.all.keys.firstOrNull().orEmpty() }
             }
-            if (!uuidPrefs.contains(laptopName)) {
+            val pairing = findLanPairingByPcName(context, laptopName)
+                ?: loadLanPairings(context).maxByOrNull { it.createdAt }
+            if (pairing == null) {
                 showSimpleNotificationExtern(
-                    "❌ Keine UUID gefunden", "PC $laptopName ist nicht in pc_uuids registriert", 10.seconds, context
+                    "❌ PC nicht gekoppelt", "Bitte PC $laptopName per QR-Code koppeln", 10.seconds, context
                 )
                 return@launch
             }
-            val totpKey = resolveSyncSecret(context, laptopName)
-            if (totpKey == null) {
-                showSimpleNotificationExtern(
-                    "❌ Kein Secret gefunden", "PC $laptopName hat kein TOTP-Secret", 10.seconds, context
-                )
-                return@launch
-            }
+            if (laptopName.isEmpty()) laptopName = pairing.pcName
+            val totpKey = ensureRandomSyncSecret(context, laptopName)
 
             val todos = getTodos(context)
-            val response = Socket().use { socket ->
-                socket.connect(
-                    InetSocketAddress(Inet4Address.getByName(currentIp), SYNC_PORT),
-                    3000
-                )
-                socket.soTimeout = 8000
-
-                val writer = PrintWriter(socket.getOutputStream(), true)
-                val reader = BufferedReader(InputStreamReader(socket.getInputStream()))
-
-                val payloadObj = JSONObject().apply {
-                    put("todos", todosToJsonArray(todos))
-                    put("totp", generateTOTP(totpKey))
-                    if (connected) put("totp_key", totpKey)
-                }
-
-                writer.println(payloadObj.toString())
-                writer.flush()
-                socket.shutdownOutput() // "hier ist Schluss": signalisiert dem PC per TCP-FIN, dass keine weiteren Daten kommen, statt dass der Server auf ein Timeout warten muss
-
-                reader.readLine() ?: throw IOException("Keine Antwort vom Server")
+            val payloadObj = JSONObject().apply {
+                put("todos", todosToJsonArray(todos))
+                if (connected) put("totp_key", totpKey)
             }
+            val responseBytes = lanSendMessage(
+                root = pairing.root,
+                ip = currentIp,
+                port = SYNC_PORT,
+                direction = LanProtocol.DIR_PHONE2PC,
+                payload = payloadObj.toString().toByteArray(Charsets.UTF_8),
+                expectResponse = true,
+                timeoutMs = 8_000,
+                maxResponseBytes = 64 * 1024
+            ) ?: throw IOException("Keine Antwort vom Server")
+            val response = String(responseBytes, Charsets.UTF_8).trim()
 
             when (response) {
                 "OK" -> {
@@ -1838,11 +1840,15 @@ fun startUpdateListener(context: Context) {
                 try {
                     val client = updateServerSocket?.accept() ?: break
                     client.use { c ->
-                        val reader = BufferedReader(InputStreamReader(c.getInputStream()))
-                        val jsonData = reader.readLine()
-
-                        if (!jsonData.isNullOrBlank()) {
+                        handleLanConnection(c, context, UPDATE_PORT) { message ->
+                            val jsonData = String(message.payload, Charsets.UTF_8).trim()
+                            if (jsonData.isEmpty()) {
+                                return@handleLanConnection "ERROR".toByteArray(Charsets.UTF_8)
+                            }
                             val updatedTodos = parseTodosFromJson(jsonData)
+                            if (updatedTodos == null) {
+                                return@handleLanConnection "ERROR".toByteArray(Charsets.UTF_8)
+                            }
                             saveTodos(context, updatedTodos)
                             withContext(Dispatchers.Main) {
                                 showSimpleNotificationExtern(
@@ -1852,6 +1858,7 @@ fun startUpdateListener(context: Context) {
                                     context
                                 )
                             }
+                            "OK".toByteArray(Charsets.UTF_8)
                         }
                     }
                 } catch (_: SocketTimeoutException) {
@@ -1902,13 +1909,22 @@ private fun sendSessionDataToLaptop(context: Context) {
     }
 
     try {
-        if (laptopIp == "") return
-        Socket().use { socket ->
-            socket.connect(InetSocketAddress(laptopIp, Config.SESSION_PORT), 3000)
-            val writer = PrintWriter(socket.getOutputStream(), true)
-            writer.println(payload.toString())
-            writer.flush()
+        if (laptopIp.isEmpty()) return
+        val pcName = laptopName.ifEmpty {
+            context.getSharedPreferences(PREFS_SYNC, MODE_PRIVATE).getString(KEY_LAST_LAPTOP, "").orEmpty()
         }
+        val pairing = findLanPairingByPcName(context, pcName) ?: loadLanPairings(context).firstOrNull() ?: return
+        val pcIp = normalizedLaptopIp(laptopIp)
+        if (pcIp.isEmpty()) return
+        lanSendMessage(
+            root = pairing.root,
+            ip = pcIp,
+            port = Config.SESSION_PORT,
+            direction = LanProtocol.DIR_PHONE2PC,
+            payload = payload.toString().toByteArray(Charsets.UTF_8),
+            expectResponse = false,
+            timeoutMs = 3_000
+        )
     } catch (_: SocketTimeoutException) {
     } catch (e: Exception) {
         logError("sendSessionDataToLaptop", e)
@@ -1918,7 +1934,7 @@ private fun sendSessionDataToLaptop(context: Context) {
 fun getTodos(context: Context): List<TodoItem> {
     val prefs = context.getSharedPreferences("todos_prefs", MODE_PRIVATE)
     val json = prefs.getString("todos", "[]") ?: "[]"
-    val todos = parseTodosFromJson(json)
+    val todos = parseTodosFromJson(json) ?: emptyList()
     if (json.contains("\"completed\"")) {
         prefs.edit { putString("todos", todosToJsonArray(todos).toString()) }
     }
@@ -2026,7 +2042,7 @@ private fun splitText(text: String): List<String> {
     return parts
 }
 
-private fun parseTodosFromJson(jsonData: String): List<TodoItem> =
+private fun parseTodosFromJson(jsonData: String): List<TodoItem>? =
     try {
         val jsonArray = JSONArray(jsonData)
         (0 until jsonArray.length()).map { i ->
@@ -2039,7 +2055,7 @@ private fun parseTodosFromJson(jsonData: String): List<TodoItem> =
         }
     } catch (e: Exception) {
         logError("parseTodosFromJson", e)
-        emptyList()
+        null
     }
 
 fun startAiResponseListener(context: Context) {
@@ -2053,21 +2069,24 @@ fun startAiResponseListener(context: Context) {
 
     aiResponseJob =
         launchServer(syncScope, Config.AI_RECEIVE_PORT, "startAiResponseListener") { client ->
-            val text = client.inputStream.readBytes().toString(Charsets.UTF_8)
-            saveAiResponse(context, text)
-            aiResponseFlow.emit(
-                AiResponseEntry(
-                    text = text,
-                    timestamp = System.currentTimeMillis(),
-                    dateKey = getTodayKey()
+            handleLanConnection(client, context, Config.AI_RECEIVE_PORT) { message ->
+                val text = String(message.payload, Charsets.UTF_8)
+                saveAiResponse(context, text)
+                aiResponseFlow.emit(
+                    AiResponseEntry(
+                        text = text,
+                        timestamp = System.currentTimeMillis(),
+                        dateKey = getTodayKey()
+                    )
                 )
-            )
-            showSimpleNotificationExtern(
-                "🤖 AI Antwort",
-                text.take(100),
-                30.seconds,
-                context
-            )
+                showSimpleNotificationExtern(
+                    "🤖 AI Antwort",
+                    text.take(100),
+                    30.seconds,
+                    context
+                )
+                "OK".toByteArray(Charsets.UTF_8)
+            }
         }
 }
 
@@ -2186,7 +2205,7 @@ fun getTodayKey(): String {
     return sdf.format(Date())
 }
 
-suspend fun trySendImageToLaptop(imageBytes: ByteArray): Boolean {
+suspend fun trySendImageToLaptop(context: Context, imageBytes: ByteArray): Boolean {
     return withContext(Dispatchers.IO) {
         try {
             var resolvedIp = laptopIp
@@ -2208,13 +2227,16 @@ suspend fun trySendImageToLaptop(imageBytes: ByteArray): Boolean {
                 return@withContext false
             }
             flashcardResponseSocket = serverSocket
-            startFlashcardResponseListener(serverSocket)
+            startFlashcardResponseListener(serverSocket, context)
 
-            Socket().use { sock ->
-                sock.connect(InetSocketAddress(resolvedIp, Config.FLASHCARD_SEND_PORT), 3000)
-                sock.getOutputStream().write(imageBytes)
-                sock.shutdownOutput()
-            }
+            lanSendToLaptop(
+                context = context,
+                payload = imageBytes,
+                port = Config.FLASHCARD_SEND_PORT,
+                expectResponse = false,
+                timeoutMs = 5_000,
+                ipHint = resolvedIp
+            )
             true
         } catch (_: SocketTimeoutException) {
             false
@@ -2228,17 +2250,18 @@ suspend fun trySendImageToLaptop(imageBytes: ByteArray): Boolean {
     }
 }
 
-private fun startFlashcardResponseListener(boundSocket: ServerSocket) {
+private fun startFlashcardResponseListener(boundSocket: ServerSocket, context: Context) {
     flashcardResponseJob?.cancel()
     flashcardVokabelnFlow.value = null
 
     flashcardResponseJob = syncScope.launch(Dispatchers.IO) {
         try {
             val client = boundSocket.accept()
-            val vokabeln =
-                parseVokabelnFromJson(client.inputStream.readBytes().toString(Charsets.UTF_8))
-            client.close()
-            flashcardVokabelnFlow.emit(vokabeln)
+            handleLanConnection(client, context, Config.FLASHCARD_RECEIVE_PORT) { message ->
+                val vokabeln = parseVokabelnFromJson(String(message.payload, Charsets.UTF_8))
+                flashcardVokabelnFlow.emit(vokabeln)
+                "OK".toByteArray(Charsets.UTF_8)
+            }
         } catch (_: SocketTimeoutException) {
             flashcardVokabelnFlow.emit(emptyList())
         } catch (e: Exception) {
@@ -2265,29 +2288,26 @@ fun startMediaCommandListener(context: Context) {
     if (mediaCommandJob?.isActive == true) return
     mediaCommandJob =
         launchServer(mediaScope, Config.MEDIA_COMMAND_PORT, "startMediaCommandListener") { client ->
-            val sb = StringBuilder()
-            val reader = BufferedReader(InputStreamReader(client.getInputStream()))
-            var line: String?
-            while (reader.readLine().also { line = it } != null) sb.append(line)
-            client.close()
-            val body = sb.toString().trim()
-            if (body.isEmpty()) {
-                Log.d("CLOUDSA", "startMediaCommandListener: leerer Body ignoriert")
-                return@launchServer
+            handleLanConnection(client, context, Config.MEDIA_COMMAND_PORT) { message ->
+                val body = String(message.payload, Charsets.UTF_8).trim()
+                if (body.isEmpty()) {
+                    return@handleLanConnection "ERROR".toByteArray(Charsets.UTF_8)
+                }
+                val json = try {
+                    JSONObject(body)
+                } catch (_: JSONException) {
+                    null
+                }
+                if (json == null) {
+                    logWarnThrottled(
+                        "media-command-bad-json",
+                        "startMediaCommandListener: ungültiger Body ignoriert"
+                    )
+                    return@handleLanConnection "ERROR".toByteArray(Charsets.UTF_8)
+                }
+                handleMediaCommand(context, json)
+                "OK".toByteArray(Charsets.UTF_8)
             }
-            val json = try {
-                JSONObject(body)
-            } catch (_: JSONException) {
-                null
-            }
-            if (json == null) {
-                logWarnThrottled(
-                    "media-command-bad-json",
-                    "startMediaCommandListener: ungültiger Body ignoriert"
-                )
-                return@launchServer
-            }
-            handleMediaCommand(context, json)
         }
 }
 
@@ -2405,19 +2425,15 @@ fun startMediaStateServer(context: Context) {
     if (mediaStateJob?.isActive == true) return
     mediaStateJob =
         launchServer(mediaScope, Config.MEDIA_STATE_PORT, "startMediaStateServer") { client ->
-            val command =
-                BufferedReader(InputStreamReader(client.getInputStream())).readLine()?.trim()
-                    ?: ""
-            val response = when (command) {
-                "GET_MEDIA_STATE" -> buildMediaStateJson(context)
-                "GET_PLAYLISTS" -> buildPlaylistsJson(context)
-                else -> "{}"
+            handleLanConnection(client, context, Config.MEDIA_STATE_PORT, maxRequestBytes = 64 * 1024) { message ->
+                val command = String(message.payload, Charsets.UTF_8).trim()
+                val response = when (command) {
+                    "GET_MEDIA_STATE" -> buildMediaStateJson(context)
+                    "GET_PLAYLISTS" -> buildPlaylistsJson(context)
+                    else -> "{}"
+                }
+                response.toByteArray(Charsets.UTF_8)
             }
-            client.getOutputStream().apply {
-                write(response.toByteArray(Charsets.UTF_8))
-                flush()
-            }
-            client.close()
         }
 }
 
@@ -2426,24 +2442,12 @@ fun startGalleryServer(context: Context) {
     if (galleryJob?.isActive == true) return
     galleryJob =
         launchServer(mediaScope, Config.GALLERY_PORT, "startGalleryServer") { client ->
-            client.soTimeout = 10_000
-            val line = BufferedReader(InputStreamReader(client.getInputStream()))
-                .readLine()?.trim().orEmpty()
-            val parts = line.split("|")
-            val command = parts.firstOrNull()?.uppercase().orEmpty()
-            val totp = parts.lastOrNull().orEmpty()
-            val secret = resolveSyncSecret(context, currentGalleryPcName(context))
-            val now = System.currentTimeMillis()
-            val authorized = secret != null && listOf(
-                generateTOTP(secret, now - 30_000),
-                generateTOTP(secret, now),
-                generateTOTP(secret, now + 30_000)
-            ).contains(totp)
-            val output = client.getOutputStream()
-            if (!authorized) {
-                output.write("ERROR|UNAUTHORIZED\n".toByteArray(Charsets.UTF_8))
-            } else {
+            handleLanConnection(client, context, Config.GALLERY_PORT, maxRequestBytes = 64 * 1024) { message ->
+                val line = String(message.payload, Charsets.UTF_8).trim()
+                val parts = line.split("|")
+                val command = parts.firstOrNull()?.uppercase().orEmpty()
                 val imageId = parts.getOrNull(1)?.toLongOrNull()
+                val output = java.io.ByteArrayOutputStream()
                 when (command) {
                     "LIST" -> {
                         val json = buildRemoteGalleryListJson(context)
@@ -2473,34 +2477,22 @@ fun startGalleryServer(context: Context) {
 
                     else -> output.write("ERROR|UNKNOWN\n".toByteArray(Charsets.UTF_8))
                 }
+                output.toByteArray()
             }
-            output.flush()
         }
-}
-
-private fun currentGalleryPcName(context: Context): String {
-    if (laptopName.isNotEmpty()) return laptopName
-    val prefs = context.getSharedPreferences(PREFS_SYNC, MODE_PRIVATE)
-    return prefs.getString(KEY_LAST_LAPTOP, "").orEmpty().ifEmpty {
-        context.getSharedPreferences("pc_uuids", MODE_PRIVATE).all.keys.firstOrNull().orEmpty()
-    }
 }
 
 fun startSpotifyHistoryListener(context: Context) {
     if (spotifyHistoryJob?.isActive == true) return
     spotifyHistoryJob =
         launchServer(mediaScope, Config.SPOTIFY_HISTORY_PORT, "startSpotifyHistoryListener") { client ->
-            val sb = StringBuilder()
-            val reader = BufferedReader(InputStreamReader(client.getInputStream()))
-            var line: String?
-            while (reader.readLine().also { line = it } != null) sb.append(line)
-            client.close()
-            val body = sb.toString().trim()
-            if (body.isEmpty()) {
-                Log.d("CLOUDSA", "startSpotifyHistoryListener: leerer Body ignoriert")
-                return@launchServer
+            handleLanConnection(client, context, Config.SPOTIFY_HISTORY_PORT) { message ->
+                val body = String(message.payload, Charsets.UTF_8).trim()
+                if (body.isNotEmpty()) {
+                    handleSpotifyHistoryUpload(context, body)
+                }
+                "OK".toByteArray(Charsets.UTF_8)
             }
-            handleSpotifyHistoryUpload(context, body)
         }
 }
 
@@ -2704,14 +2696,22 @@ fun pushMediaStateToLaptop(context: Context) {
     lastPushTime = now
     syncScope.launch(Dispatchers.IO) {
         try {
-            if (laptopIp == "") return@launch
-            Socket().use { socket ->
-                socket.connect(InetSocketAddress(laptopIp, 8901), 2000)
-                socket.getOutputStream().apply {
-                    write(state.toByteArray(Charsets.UTF_8))
-                    flush()
-                }
+            if (laptopIp.isEmpty()) return@launch
+            val pcName = laptopName.ifEmpty {
+                context.getSharedPreferences(PREFS_SYNC, MODE_PRIVATE).getString(KEY_LAST_LAPTOP, "").orEmpty()
             }
+            val pairing = findLanPairingByPcName(context, pcName) ?: loadLanPairings(context).firstOrNull() ?: return@launch
+            val pcIp = normalizedLaptopIp(laptopIp)
+            if (pcIp.isEmpty()) return@launch
+            lanSendMessage(
+                root = pairing.root,
+                ip = pcIp,
+                port = 8901,
+                direction = LanProtocol.DIR_PHONE2PC,
+                payload = state.toByteArray(Charsets.UTF_8),
+                expectResponse = false,
+                timeoutMs = 2_000
+            )
             onPcCallSuccess()
         } catch (_: SocketTimeoutException) {
             onPcCallFailure(context)
@@ -2773,6 +2773,7 @@ fun distanceBetween(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Flo
 }
 
 suspend fun askServer(
+    context: Context,
     history: List<ChatMessage>,
     question: String,
     model: String,
@@ -2780,17 +2781,19 @@ suspend fun askServer(
 ): String {
     return withContext(Dispatchers.IO) {
         try {
-            if (laptopIp == "") throw Exception("Keine laptopIp is vorhanden")
             val historyText = history.joinToString("\n") {
                 "${if (it.own) "User" else "Assistant"}: ${it.text}"
             }
             val request =
                 "MODEL=$model PICTURE=${pic ?: "NONE"} ${question}. Here is the chat history:\n$historyText"
-            Socket(laptopIp, Config.AI_PORT).use { sock ->
-                sock.getOutputStream().write(request.toByteArray(Charsets.UTF_8))
-                sock.shutdownOutput()
-                sock.getInputStream().readBytes().toString(Charsets.UTF_8)
-            }
+            val responseBytes = lanSendToLaptop(
+                context = context,
+                payload = request.toByteArray(Charsets.UTF_8),
+                port = Config.AI_PORT,
+                expectResponse = true,
+                timeoutMs = 600_000
+            ) ?: return@withContext ""
+            String(responseBytes, Charsets.UTF_8)
         } catch (e: Exception) {
             var msg = ""
             e.message?.let {
@@ -2835,15 +2838,17 @@ fun startClipboardListener(context: Context) {
     if (clipboardJob?.isActive == true) return
     clipboardJob =
         launchServer(syncScope, Config.CLIPBOARD_PORT, "startClipboardListener") { client ->
-            val text = client.inputStream.bufferedReader().readText()
-            client.close()
-            if (text.startsWith("CLIPBOARD:")) {
-                val content = text.removePrefix("CLIPBOARD:")
-                withContext(Dispatchers.Main) {
-                    val cm =
-                        context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    cm.setPrimaryClip(ClipData.newPlainText("sync", content))
+            handleLanConnection(client, context, Config.CLIPBOARD_PORT) { message ->
+                val text = String(message.payload, Charsets.UTF_8)
+                if (text.startsWith("CLIPBOARD:")) {
+                    val content = text.removePrefix("CLIPBOARD:")
+                    withContext(Dispatchers.Main) {
+                        val cm =
+                            context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        cm.setPrimaryClip(ClipData.newPlainText("sync", content))
+                    }
                 }
+                "OK".toByteArray(Charsets.UTF_8)
             }
         }
 }
@@ -2852,25 +2857,26 @@ fun startExecuteListener(context: Context) {
     if (executeJob?.isActive == true) return
     executeJob =
         launchServer(syncScope, Config.EXECUTE_PORT, "startExecuteListener") { client ->
-            val body = client.inputStream.readBytes().toString(Charsets.UTF_8).trim()
-            client.close()
-            if (body.isEmpty()) {
-                Log.d("CLOUDSA", "startExecuteListener: leerer Body ignoriert")
-                return@launchServer
+            handleLanConnection(client, context, Config.EXECUTE_PORT) { message ->
+                val body = String(message.payload, Charsets.UTF_8).trim()
+                if (body.isEmpty()) {
+                    return@handleLanConnection "ERROR".toByteArray(Charsets.UTF_8)
+                }
+                val json = try {
+                    JSONObject(body)
+                } catch (_: JSONException) {
+                    null
+                }
+                if (json == null) {
+                    logWarnThrottled(
+                        "execute-bad-json",
+                        "startExecuteListener: ungültiger Body ignoriert"
+                    )
+                    return@handleLanConnection "ERROR".toByteArray(Charsets.UTF_8)
+                }
+                handleExecuteCommand(context, json)
+                "OK".toByteArray(Charsets.UTF_8)
             }
-            val json = try {
-                JSONObject(body)
-            } catch (_: JSONException) {
-                null
-            }
-            if (json == null) {
-                logWarnThrottled(
-                    "execute-bad-json",
-                    "startExecuteListener: ungültiger Body ignoriert"
-                )
-                return@launchServer
-            }
-            handleExecuteCommand(context, json)
         }
 }
 
@@ -2881,31 +2887,8 @@ private fun handleExecuteCommand(context: Context, json: JSONObject) {
     when (tool) {
         "execute_command" -> {
             val command = args.optString("command")
-            val totp = args.optString("totp")
-            val uuidPrefs = context.getSharedPreferences("pc_uuids", MODE_PRIVATE)
-            if (laptopName.isEmpty()) {
-                laptopName = context.getSharedPreferences(PREFS_SYNC, MODE_PRIVATE)
-                    .getString(KEY_LAST_LAPTOP, "").orEmpty()
-                    .ifEmpty { uuidPrefs.all.keys.firstOrNull().orEmpty() }
-            }
-            val totpKey = resolveSyncSecret(context, laptopName)
-            val now = System.currentTimeMillis()
-            val valid = totpKey != null && listOf(
-                generateTOTP(totpKey, now - 30000),
-                generateTOTP(totpKey, now),
-                generateTOTP(totpKey, now + 30000)
-            ).contains(totp)
-            if (valid) {
-                syncScope.launch(Dispatchers.Main) {
-                    executeCommand(command, context)
-                }
-            } else {
-                showSimpleNotificationExtern(
-                    "Ungültiger TOTP",
-                    "Falscher TOTP Code",
-                    10.seconds,
-                    context
-                )
+            syncScope.launch(Dispatchers.Main) {
+                executeCommand(command, context)
             }
         }
 
@@ -2993,7 +2976,7 @@ private fun handleExecuteCommand(context: Context, json: JSONObject) {
                         VoiceState.filePath = null
                     }
                 }
-                replyVoice(JSONObject().put("ok", ok).put("reason", reason))
+                replyVoice(JSONObject().put("ok", ok).put("reason", reason), context)
             }
         }
 
@@ -3011,7 +2994,7 @@ private fun handleExecuteCommand(context: Context, json: JSONObject) {
                 if (path != null) {
                     val file = java.io.File(path)
                     if (file.exists()) {
-                        uploadVoiceFile(file)
+                        uploadVoiceFile(file, context)
                         try {
                             file.delete()
                         } catch (_: Exception) {
@@ -3021,16 +3004,67 @@ private fun handleExecuteCommand(context: Context, json: JSONObject) {
             }
         }
 
+        "start_mic_stream" -> {
+            syncScope.launch(Dispatchers.IO) {
+                val ctx = context.applicationContext
+                var ok = false
+                var reason = ""
+                if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) !=
+                    PackageManager.PERMISSION_GRANTED
+                ) {
+                    reason = "no_permission"
+                } else {
+                    val host = normalizedLaptopIp(laptopIp)
+                    val port = Config.MIC_STREAM_PORT
+                    if (host.isEmpty()) {
+                        reason = "no_host"
+                    } else {
+                        val deadline = System.currentTimeMillis() + 20_000L
+                        var notified = false
+                        if (!tryStartMicStreamService(ctx, host, port, laptopName)) {
+                            notified = postMicStreamTapNotification(ctx)
+                        } else {
+                            val serviceDeadline = minOf(deadline, System.currentTimeMillis() + 2_500L)
+                            while (!MicStreamState.streaming && System.currentTimeMillis() < serviceDeadline) {
+                                delay(100.milliseconds)
+                            }
+                            if (!MicStreamState.streaming) {
+                                notified = postMicStreamTapNotification(ctx)
+                            }
+                        }
+                        while (!MicStreamState.streaming && System.currentTimeMillis() < deadline) {
+                            delay(250.milliseconds)
+                        }
+                        ok = MicStreamState.streaming
+                        if (!ok) {
+                            reason = if (notified) "tap_timeout" else "notification_blocked"
+                        }
+                    }
+                }
+                replyVoice(JSONObject().put("ok", ok).put("reason", reason), context)
+            }
+        }
+
+        "stop_mic_stream" -> {
+            syncScope.launch(Dispatchers.IO) {
+                val ctx = context.applicationContext
+                cancelMicStreamNotification(ctx)
+                try {
+                    ctx.stopService(Intent(ctx, AudioForegroundService::class.java))
+                } catch (_: Exception) {
+                }
+                delay(500.milliseconds)
+                MicStreamState.streaming = false
+            }
+        }
+
         else -> {}
     }
 }
 
 private suspend fun fetchIpFromSupabase(mobile: Boolean = false): String? =
     withContext(Dispatchers.IO) {
-        if (!Config.ensureAuthSession()) {
-            Log.w("CLOUDSA", "Supabase-Session im Hintergrund nicht verfügbar")
-            return@withContext null
-        }
+        if (!ensureBackgroundAuthSession()) return@withContext null
         val column = if (!mobile) "laptop" else "handy"
         repeat(3) { attempt ->
             try {
@@ -3052,7 +3086,11 @@ private suspend fun fetchIpFromSupabase(mobile: Boolean = false): String? =
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 if (attempt == 2) {
                     if (isNetworkFailure(e)) {
-                        Log.w("CLOUDSA", "Supabase-IP-Abruf fehlgeschlagen: ${e.message}")
+                        logWarnThrottled(
+                            "supabase-ip-fetch",
+                            "Supabase-IP-Abruf fehlgeschlagen: ${e.message}",
+                            30 * 60_000L
+                        )
                     } else {
                         logError("SupabaseFetch", e)
                     }
@@ -3074,14 +3112,11 @@ private const val IP_REPORT_INTERVAL_MS = 5 * 60_000L
 private suspend fun insertMobileIpToSupabase(ipAddress: String): Boolean =
     withContext(Dispatchers.IO) {
         if (!Config.realDevice) return@withContext true
-        if (!Config.ensureAuthSession()) {
-            Log.w("CLOUDSA", "Supabase-Session im Hintergrund nicht verfügbar")
-            return@withContext false
-        }
         val now = System.currentTimeMillis()
         if (ipAddress == lastInsertedMobileIp && now - lastInsertedMobileIpAt < IP_REPORT_INTERVAL_MS) {
             return@withContext true
         }
+        if (!ensureBackgroundAuthSession()) return@withContext false
         repeat(3) { attempt ->
             try {
                 Config.safeCall {
@@ -3103,7 +3138,13 @@ private suspend fun insertMobileIpToSupabase(ipAddress: String): Boolean =
                     logError("SupabaseInsert", e)
                     return@withContext false
                 }
-                if (attempt == 2) Log.w("CLOUDSA", "[SUPABASE] Insert fehlgeschlagen fuer $ipAddress: ${e.message}")
+                if (attempt == 2) {
+                    logWarnThrottled(
+                        "supabase-insert",
+                        "[SUPABASE] Insert fehlgeschlagen fuer $ipAddress: ${e.message}",
+                        30 * 60_000L
+                    )
+                }
             }
 
             if (attempt < 2) delay((1000L * (attempt + 1)).milliseconds)
@@ -3163,6 +3204,57 @@ fun currentSyncIp(context: Context): String? {
         return hotspotIpv4() ?: vpnIpv4(context) ?: wifiClientIpv4(context)
     }
     return vpnIpv4(context) ?: wifiClientIpv4(context)
+}
+
+private fun isVpnActive(context: Context): Boolean {
+    return try {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return false
+        @Suppress("DEPRECATION")
+        cm.allNetworks.any { network ->
+            cm.getNetworkCapabilities(network)
+                ?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+        }
+    } catch (_: Exception) {
+        false
+    }
+}
+
+private fun hasSyncLanPath(context: Context): Boolean {
+    if (isVpnActive(context)) return false
+    if (isHotspotActive(context)) return true
+    return try {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return false
+        @Suppress("DEPRECATION")
+        cm.allNetworks.any { network ->
+            val caps = cm.getNetworkCapabilities(network) ?: return@any false
+            (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        }
+    } catch (_: Exception) {
+        false
+    }
+}
+
+private fun localLanPrefix(context: Context): String? {
+    val ip = if (isHotspotActive(context)) hotspotIpv4() else PcLan.localIpv4()
+    return ip?.substringBeforeLast('.')
+}
+
+private fun sameLanPrefix(context: Context, ip: String): Boolean {
+    val prefix = localLanPrefix(context) ?: return false
+    val remote = ip.trim().substringBefore('|').substringBeforeLast('.')
+    return remote.isNotEmpty() && remote == prefix
+}
+
+private fun normalizedLaptopIp(value: String): String {
+    if (!value.contains('|')) return value.trim()
+    val parts = value.split('|')
+    return parts.firstOrNull { it.matches(Regex("""\d{1,3}(\.\d{1,3}){3}""")) }
+        ?: parts.getOrNull(1)?.trim()
+        ?: value.trim()
 }
 
 private fun startIpReportHeartbeat(context: Context) {
@@ -3353,6 +3445,8 @@ fun reportDeviceInformation(context: Context, intent: Intent? = null) {
 }
 
 private fun sendDeviceInformation(context: Context, intent: Intent? = null) {
+    if (!isLaptopConnected) return
+    if (!hasSyncLanPath(context)) return
     val mobileData = isMobileDataActive(context)
     val wifi = isWifiConnectedAndActive(context)
     val hotspot = getHotspotState(context)
@@ -3401,13 +3495,17 @@ private fun sendDeviceInformation(context: Context, intent: Intent? = null) {
 
     syncScope.launch(Dispatchers.IO) {
         try {
-            val currentLaptopIp = laptopIp.ifEmpty { return@launch }
-            Socket(currentLaptopIp, INFO_PORT).use { socket ->
-                socket.getOutputStream().write(bl.toByteArray())
-                socket.shutdownOutput()
-            }
+            val currentLaptopIp = normalizedLaptopIp(laptopIp)
+            if (currentLaptopIp.isEmpty() || !sameLanPrefix(context, currentLaptopIp)) return@launch
+            lanSendToLaptop(
+                context = context,
+                payload = bl.toByteArray(Charsets.UTF_8),
+                port = INFO_PORT,
+                expectResponse = false,
+                timeoutMs = 5_000
+            )
         } catch (e: Exception) {
-            logWarnThrottled("info-socket", "Socket error: ${e.message}", 10 * 60_000L)
+            logWarnThrottled("info-socket", "Socket error: ${e.message}", 15 * 60_000L)
         }
     }
 }
@@ -3415,15 +3513,11 @@ private fun sendDeviceInformation(context: Context, intent: Intent? = null) {
 fun startSmsListener(context: Context) {
     if (smsJob?.isActive == true) return
     smsJob = launchServer(syncScope, Config.SMS_PORT, "startSmsListener") { client ->
-        val command = BufferedReader(InputStreamReader(client.getInputStream())).readLine()?.trim()
-        if (command == "fetch") {
-            val json = readAllSms(context)
-            client.getOutputStream().apply {
-                write(json.toByteArray(Charsets.UTF_8))
-                flush()
-            }
+        handleLanConnection(client, context, Config.SMS_PORT, maxRequestBytes = 64 * 1024) { message ->
+            val command = String(message.payload, Charsets.UTF_8).trim()
+            if (command == "fetch") readAllSms(context).toByteArray(Charsets.UTF_8)
+            else "ERROR".toByteArray(Charsets.UTF_8)
         }
-        client.close()
     }
 }
 

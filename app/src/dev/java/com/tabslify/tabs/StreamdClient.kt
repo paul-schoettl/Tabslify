@@ -5,6 +5,7 @@ import android.media.MediaFormat
 import android.os.SystemClock
 import android.view.Surface
 import com.tabslify.core.logging.Log
+import com.tabslify.quiethoursnotificationhelper.lanStreamHandshake
 import java.io.Closeable
 import java.io.DataInputStream
 import java.io.DataOutputStream
@@ -86,7 +87,8 @@ class StreamdClient(
     private val desiredCodec: Int = 0,
     private val desiredFps: Int = 0,
     private val desiredBitrate: Int = 0,
-    private val authCode: () -> String? = { null }
+    private val authCode: () -> String? = { null },
+    private val pairingRoot: () -> ByteArray? = { null }
 ) : Closeable {
 
     private var socket: Socket? = null
@@ -169,10 +171,12 @@ class StreamdClient(
             s.tcpNoDelay = true
             s.connect(InetSocketAddress(host, port), 6000)
             s.soTimeout = 15000
+            val root = pairingRoot() ?: throw IOException("Kein LAN-Pairing vorhanden")
+            val connection = lanStreamHandshake(s, port, root)
             socket = s
-            val out = DataOutputStream(s.getOutputStream())
+            val out = DataOutputStream(connection.output)
             output = out
-            val input = DataInputStream(s.getInputStream())
+            val input = DataInputStream(connection.input)
 
             authCode()?.let { code ->
                 writeHeader(out, MSG_AUTH, 0, 0, code.toByteArray(Charsets.UTF_8))

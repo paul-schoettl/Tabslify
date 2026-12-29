@@ -7,12 +7,15 @@ import android.service.notification.StatusBarNotification
 import androidx.core.app.NotificationCompat
 import com.tabslify.BuildConfig
 import com.tabslify.core.logging.Log
+import com.tabslify.core.logging.LogThrottle
 import com.tabslify.core.objects.Config.NOTIFICATION_PORT
 import com.tabslify.core.objects.prvt
 import com.tabslify.quiethoursnotificationhelper.isLaptopConnected
+import com.tabslify.quiethoursnotificationhelper.lanSendToLaptop
 import com.tabslify.quiethoursnotificationhelper.laptopIp
 import com.tabslify.quiethoursnotificationhelper.onPcCallFailure
 import com.tabslify.quiethoursnotificationhelper.onPcCallSuccess
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -218,17 +221,19 @@ class WhatsAppNotificationListener : NotificationListenerService() {
 
             val targetIp = laptopIp.ifEmpty { null } ?: return@launch
             try {
-                java.net.Socket().use { socket ->
-                    socket.connect(java.net.InetSocketAddress(targetIp, NOTIFICATION_PORT), 3000)
-                    socket.getOutputStream().bufferedWriter().use { writer ->
-                        writer.write(jsonArray.toString())
-                        writer.newLine()
-                        writer.flush()
-                    }
-                }
+                lanSendToLaptop(
+                    this@WhatsAppNotificationListener,
+                    payload = jsonArray.toString().toByteArray(Charsets.UTF_8),
+                    port = NOTIFICATION_PORT,
+                    expectResponse = false,
+                    timeoutMs = 3_000
+                )
                 onPcCallSuccess()
+                LogThrottle.recovered("NotifForwarder", "notif-forward", "✅ $targetIp: Benachrichtigungsweiterleitung wieder erreichbar")
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                Log.w("NotifForwarder", "❌ $targetIp: ${e.message}")
+                LogThrottle.warnOnceUntilRecovered("NotifForwarder", "notif-forward", "❌ $targetIp: ${e.message}")
                 onPcCallFailure(this@WhatsAppNotificationListener)
             }
         }

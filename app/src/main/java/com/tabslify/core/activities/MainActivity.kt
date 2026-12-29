@@ -28,7 +28,9 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
+import com.tabslify.core.functions.EXTRA_MIC_STREAM_START
 import com.tabslify.core.functions.EXTRA_VOICE_START
+import com.tabslify.core.functions.startMicStreamNow
 import com.tabslify.core.functions.startVoiceRecordingNow
 import com.tabslify.core.logging.Log
 import com.tabslify.core.objects.Config
@@ -55,6 +57,18 @@ class MainActivity : FragmentActivity() {
     private val sharedViewModel: SharedViewModel by viewModels()
     private var startTarget by mutableStateOf<String?>(null)
     private var appliedAiPromptToken: String? = null
+
+    private val micPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        if (results[Manifest.permission.RECORD_AUDIO] == true) {
+            if (!startMicStreamNow(this)) {
+                Toast.makeText(this, "Handy-Mikrofon konnte nicht starten", Toast.LENGTH_LONG).show()
+            }
+        } else {
+            Toast.makeText(this, "Mikrofon-Berechtigung fehlt", Toast.LENGTH_LONG).show()
+        }
+    }
 
     private val voicePermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -143,6 +157,7 @@ class MainActivity : FragmentActivity() {
         applyAiChatDeepLink(intent)
         applyWidgetTargetDeepLink(intent)
         applyVoiceDeepLink(intent)
+        applyMicStreamDeepLink(intent)
         setContent {
             MaterialTheme(
                 colorScheme = AppColorScheme.copy(
@@ -199,6 +214,22 @@ class MainActivity : FragmentActivity() {
         applyAiChatDeepLink(intent)
         applyWidgetTargetDeepLink(intent)
         applyVoiceDeepLink(intent)
+        applyMicStreamDeepLink(intent)
+    }
+
+    private fun applyMicStreamDeepLink(intent: Intent) {
+        if (!prvt()) return
+        if (!intent.getBooleanExtra(EXTRA_MIC_STREAM_START, false)) return
+        intent.removeExtra(EXTRA_MIC_STREAM_START)
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            if (!startMicStreamNow(this)) {
+                Toast.makeText(this, "Handy-Mikrofon konnte nicht starten", Toast.LENGTH_LONG).show()
+            }
+        } else {
+            micPermissionLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO))
+        }
     }
 
     private fun applyWidgetTargetDeepLink(intent: Intent) {

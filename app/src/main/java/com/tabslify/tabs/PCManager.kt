@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -34,6 +35,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,10 +58,16 @@ import com.tabslify.core.ui.BgSurface
 import com.tabslify.core.ui.Border
 import com.tabslify.core.ui.ErrorRed
 import com.tabslify.core.ui.SuccessGreen
+import com.tabslify.quiethoursnotificationhelper.LanPairingOffer
+import com.tabslify.quiethoursnotificationhelper.LanPairingResult
+import com.tabslify.quiethoursnotificationhelper.clearLanPairings
 import com.tabslify.quiethoursnotificationhelper.ensureRandomSyncSecret
 import com.tabslify.quiethoursnotificationhelper.getTriggerListenerStatus
 import com.tabslify.quiethoursnotificationhelper.laptopIp
 import com.tabslify.quiethoursnotificationhelper.laptopName
+import com.tabslify.quiethoursnotificationhelper.pairWithPc
+import com.tabslify.quiethoursnotificationhelper.parseLanPairingOffer
+import com.tabslify.quiethoursnotificationhelper.removeLanPairingsForPc
 import com.tabslify.quiethoursnotificationhelper.resolveDisplayName
 import com.tabslify.quiethoursnotificationhelper.resolveSyncSecret
 import com.tabslify.quiethoursnotificationhelper.setDisplayName
@@ -67,6 +75,7 @@ import com.tabslify.quiethoursnotificationhelper.stopAllSyncServices
 import com.tabslify.quiethoursnotificationhelper.syncTodosWithLaptop
 import com.tabslify.tabs.authenticator.TotpGenerator
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -105,6 +114,11 @@ fun PCManagerTab() {
         Toast.makeText(context, forbiddenMsg, Toast.LENGTH_SHORT).show()
         return
     }
+
+    val pairingScope = rememberCoroutineScope()
+    var scannerOpen by remember { mutableStateOf(false) }
+    var pendingOffer by remember { mutableStateOf<LanPairingOffer?>(null) }
+    var pairingBusy by remember { mutableStateOf(false) }
 
     val prefs = remember { context.getSharedPreferences("registered_pcs", Context.MODE_PRIVATE) }
     val secretsPrefs = remember { context.getSharedPreferences("pc_secrets", Context.MODE_PRIVATE) }
@@ -184,6 +198,67 @@ fun PCManagerTab() {
         }
     }
 
+    if (scannerOpen) {
+        LanPairingQrScanner(
+            onOffer = { raw ->
+                scannerOpen = false
+                val offer = parseLanPairingOffer(raw)
+                if (offer == null) {
+                    Toast.makeText(context, "Ungültiger Pairing-QR-Code", Toast.LENGTH_LONG).show()
+                } else {
+                    pendingOffer = offer
+                }
+            },
+            onDismiss = { scannerOpen = false }
+        )
+        return
+    }
+
+    val offer = pendingOffer
+    if (offer != null) {
+        AlertDialog(
+            onDismissRequest = { if (!pairingBusy) pendingOffer = null },
+            title = { Text("PC per QR koppeln") },
+            text = { Text("Mit PC \"${offer.pcName}\" koppeln?") },
+            confirmButton = {
+                Button(
+                    enabled = !pairingBusy,
+                    onClick = {
+                        pendingOffer = null
+                        pairingBusy = true
+                        pairingScope.launch {
+                            when (val result = pairWithPc(context, offer)) {
+                                is LanPairingResult.Success -> {
+                                    Toast.makeText(
+                                        context,
+                                        "PC ${result.pairing.pcName} gekoppelt",
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                    syncTodosWithLaptop(context, true)
+                                }
+                                is LanPairingResult.Failure -> {
+                                    Toast.makeText(
+                                        context,
+                                        "Pairing fehlgeschlagen: ${result.message}",
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                }
+                            }
+                            pairingBusy = false
+                        }
+                    }
+                ) { Text(stringResource(R.string.erlauben)) }
+            },
+            dismissButton = {
+                Button(
+                    enabled = !pairingBusy,
+                    onClick = { pendingOffer = null }
+                ) { Text(stringResource(R.string.ablehnen)) }
+            }
+        )
+        return
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -249,6 +324,11 @@ fun PCManagerTab() {
                     fontSize = 11.sp,
                     color = Color.LightGray
                 )
+
+                Spacer(modifier = Modifier.height(12.dp))
+                Button(onClick = { scannerOpen = true }) {
+                    Text("PC per QR koppeln")
+                }
             }
         }
 
@@ -445,6 +525,7 @@ fun PCManagerTab() {
                                             uuidPrefs.edit().remove(pc.name).apply()
                                             secretsPrefs.edit().remove(pc.name).apply()
                                             displayNamesPrefs.edit().remove(pc.name).apply()
+                                            removeLanPairingsForPc(context, pc.name)
                                             if (pc.name == laptopName) {
                                                 stopAllSyncServices(context)
                                             }
@@ -489,6 +570,7 @@ fun PCManagerTab() {
                         uuidPrefs.edit().clear().apply()
                         secretsPrefs.edit().clear().apply()
                         displayNamesPrefs.edit().clear().apply()
+                        clearLanPairings(context)
                         stopAllSyncServices(context)
                         Toast.makeText(context, alleAltenVerbindungenGeloeschtMsg, Toast.LENGTH_SHORT).show()
                     },

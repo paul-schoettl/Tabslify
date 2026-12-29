@@ -67,6 +67,15 @@ object LampWidgetSync {
         }
     }
 
+    fun reportHosesOff(context: Context, source: String) {
+        val app = context.applicationContext
+        scope.launch {
+            runCatching { HandyLampClient.reportHosesOff(app, source) }
+                .onFailure { Log.w(TAG, "Lichtschlauch-Status konnte nicht gemeldet werden: ${it.message}") }
+            updateIcon(app)
+        }
+    }
+
     fun start(appContext: Context) {
         startNetworkObserver(appContext.applicationContext)
         startRealtime(appContext.applicationContext)

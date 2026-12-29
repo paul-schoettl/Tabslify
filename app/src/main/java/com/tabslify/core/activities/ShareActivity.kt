@@ -48,6 +48,7 @@ import com.tabslify.core.objects.prvt
 import com.tabslify.quiethoursnotificationhelper.isLaptopConnected
 import com.tabslify.quiethoursnotificationhelper.isLaptopConnectedFlow
 import com.tabslify.quiethoursnotificationhelper.laptopIp
+import com.tabslify.quiethoursnotificationhelper.lanSendToLaptop
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -222,21 +223,20 @@ class ShareActivity : ComponentActivity() {
         }
     }
 
-    private fun trySendToLaptop(
+    private suspend fun trySendToLaptop(
         bytes: ByteArray,
         fileName: String,
         mimeType: String
     ): Boolean {
         return !(laptopIp.isEmpty() || !prvt()) && try {
-            Socket().use { socket ->
-                socket.connect(InetSocketAddress(laptopIp, Config.IMAGE_SHARE_PORT), 3000)
-                socket.getOutputStream().use { out ->
-                    val header = "$fileName|$mimeType\n".toByteArray(Charsets.UTF_8)
-                    out.write(header)
-                    out.write(bytes)
-                    out.flush()
-                }
-            }
+            val header = "$fileName|$mimeType\n".toByteArray(Charsets.UTF_8)
+            lanSendToLaptop(
+                this@ShareActivity,
+                payload = header + bytes,
+                port = Config.IMAGE_SHARE_PORT,
+                expectResponse = false,
+                timeoutMs = 5_000
+            )
             true
         } catch (_: Exception) {
             false

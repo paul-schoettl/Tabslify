@@ -3,15 +3,14 @@ package com.tabslify.widget
 import android.content.Context
 import android.net.Network
 import androidx.core.content.edit
-import com.tabslify.core.functions.resolvePcSecret
 import com.tabslify.core.logging.Log
 import com.tabslify.core.logging.LogThrottle
+import com.tabslify.core.objects.Config
 import com.tabslify.quiethoursnotificationhelper.laptopIp
-import com.tabslify.tabs.authenticator.TotpGenerator
+import com.tabslify.quiethoursnotificationhelper.lanPcApiCall
+import com.tabslify.quiethoursnotificationhelper.lanPortOpen
 import org.json.JSONArray
 import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -72,7 +71,6 @@ object PcUsageClient {
     private const val ACCOUNTS_ENDPOINT = "/commandcode/accounts"
     private const val COOKIE_ENDPOINT = "/commandcode/cookie"
     private const val ONEANDONE_ENDPOINT = "/oneandone/usage"
-    private const val API_PORT = 8886
     private const val CONNECT_TIMEOUT_MS = 3_000
     private const val READ_TIMEOUT_MS = 8_000
     private const val SCAN_THREADS = 64
@@ -202,14 +200,9 @@ object PcUsageClient {
     }
 
     private fun request(context: Context, method: String, endpoint: String): String? {
-        val secret = resolvePcSecret(context)
-        if (secret.isEmpty()) {
-            Log.w(TAG, "Kein PC-Sync-Secret – PC-Abruf nicht möglich")
-            return null
-        }
         val lan = PcLan.resolve(context) ?: return null
         for (host in priorityHosts(context)) {
-            val body = call(host, method, endpoint, secret, lan.network)
+            val body = call(context, host, method, endpoint, lan.network)
             if (body != null) {
                 rememberHost(context, host)
                 return body
@@ -220,48 +213,32 @@ object PcUsageClient {
         val hit = scanSubnet(prefix, lan.network)
         if (hit == null) {
             PcLanGate.noteScanFailure(context, prefix)
-            Log.d(TAG, "Kein PC mit Port $API_PORT im Netz $prefix.0/24 gefunden")
+            Log.d(TAG, "Kein PC mit Port ${Config.LAN_API_PORT} im Netz $prefix.0/24 gefunden")
             return null
         }
         PcLanGate.noteReachable(context)
-        val body = call(hit, method, endpoint, secret, lan.network)
+        val body = call(context, hit, method, endpoint, lan.network)
         if (body != null) rememberHost(context, hit)
         return body
     }
 
     private fun call(
+        context: Context,
         host: String,
         method: String,
         endpoint: String,
-        secret: String,
         network: Network?
     ): String? {
-        val connection = openConnection("http://$host:$API_PORT$endpoint", network) ?: return null
-        return try {
-            connection.requestMethod = method
-            connection.connectTimeout = CONNECT_TIMEOUT_MS
-            connection.readTimeout = READ_TIMEOUT_MS
-            connection.setRequestProperty("Accept", "application/json")
-            connection.setRequestProperty("X-Tabslify-Totp", TotpGenerator.generateTOTP(secret))
-            if (method == "POST") {
-                connection.doOutput = true
-                connection.setRequestProperty("Content-Type", "application/json")
-                connection.outputStream.use { it.write(ByteArray(0)) }
-            }
-            if (connection.responseCode !in 200..299) return null
-            connection.inputStream.bufferedReader().use { it.readText() }
-        } catch (_: Exception) {
-            null
-        } finally {
-            connection.disconnect()
-        }
-    }
-
-    private fun openConnection(url: String, network: Network?): HttpURLConnection? = try {
-        if (network != null) network.openConnection(URL(url)) as? HttpURLConnection
-        else URL(url).openConnection() as? HttpURLConnection
-    } catch (_: Exception) {
-        null
+        val response = lanPcApiCall(
+            context = context,
+            host = host,
+            method = method,
+            path = endpoint,
+            network = network,
+            timeoutMs = READ_TIMEOUT_MS
+        ) ?: return null
+        if (response.status !in 200..299) return null
+        return response.body
     }
 
     private fun priorityHosts(context: Context): List<String> {
@@ -303,19 +280,6 @@ object PcUsageClient {
         return hit.get()
     }
 
-    private fun portOpen(host: String, network: Network?): Boolean {
-        val connection = openConnection("http://$host:$API_PORT/", network) ?: return false
-        return try {
-            connection.requestMethod = "POST"
-            connection.connectTimeout = 400
-            connection.readTimeout = 500
-            connection.doOutput = true
-            connection.outputStream.use { it.write(ByteArray(0)) }
-            true
-        } catch (_: Exception) {
-            false
-        } finally {
-            connection.disconnect()
-        }
-    }
+    private fun portOpen(host: String, network: Network?): Boolean =
+        lanPortOpen(host, Config.LAN_API_PORT, network, timeoutMs = 400)
 }

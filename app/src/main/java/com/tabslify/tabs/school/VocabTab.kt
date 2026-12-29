@@ -820,7 +820,7 @@ fun VocabTab(
                                     bmp.compress(Bitmap.CompressFormat.JPEG, 90, it)
                                 }.toByteArray()
                                 val sent =
-                                    prvt() && trySendImageToLaptop(bytes)
+                                    prvt() && trySendImageToLaptop(context, bytes)
                                 if (sent) {
                                     usedEngine = ExtractionEngine.LAPTOP
                                     val result = withTimeoutOrNull(

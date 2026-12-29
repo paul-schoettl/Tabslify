@@ -53,32 +53,61 @@ import com.tabslify.R
 import com.tabslify.core.ui.BgCard
 import com.tabslify.core.ui.TextPrimary
 import com.tabslify.core.ui.TextSecondary
+import com.tabslify.quiethoursnotificationhelper.LanHttpResponse
+import com.tabslify.quiethoursnotificationhelper.lanHttpRequest
+import com.tabslify.quiethoursnotificationhelper.resolveLanStreamRoot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
+import java.io.IOException
+import java.io.OutputStream
 import java.net.URLEncoder
 
 private const val FILE_PORT = 48502
 
 private data class FileEntry(val name: String, val dir: Boolean, val size: Long)
 
-private fun fileConnection(host: String, path: String, code: String?): HttpURLConnection {
-    val connection = URL("http://$host:$FILE_PORT$path").openConnection() as HttpURLConnection
-    connection.connectTimeout = 4000
-    connection.readTimeout = 15000
-    if (!code.isNullOrBlank()) connection.setRequestProperty("X-Tabslify-Totp", code)
-    return connection
+private fun fileRequest(
+    context: Context,
+    host: String,
+    pcName: String,
+    method: String,
+    path: String,
+    code: String?,
+    bodyLength: Long? = null,
+    writeBody: ((OutputStream) -> Unit)? = null
+): LanHttpResponse {
+    val root = resolveLanStreamRoot(context, pcName)
+        ?: error("Kein LAN-Pairing vorhanden")
+    val headers = if (!code.isNullOrBlank()) {
+        mapOf("X-Tabslify-Totp" to code)
+    } else {
+        emptyMap()
+    }
+    return lanHttpRequest(
+        root = root,
+        host = host,
+        port = FILE_PORT,
+        method = method,
+        path = path,
+        headers = headers,
+        bodyLength = bodyLength,
+        writeBody = writeBody
+    )
 }
 
-private fun fileList(host: String, path: String, code: String?): List<FileEntry> {
+private fun fileList(
+    context: Context,
+    host: String,
+    pcName: String,
+    path: String,
+    code: String?
+): List<FileEntry> {
     val encoded = URLEncoder.encode(path, "UTF-8")
-    val connection = fileConnection(host, "/list?path=$encoded", code)
-    try {
-        if (connection.responseCode != 200) error("HTTP ${connection.responseCode}")
-        val text = connection.inputStream.bufferedReader().readText()
+    return fileRequest(context, host, pcName, "GET", "/list?path=$encoded", code).use { response ->
+        if (response.status != 200) error("HTTP ${response.status}")
+        val text = response.body.bufferedReader().use { it.readText() }
         val json = JSONObject(text)
         val list = json.getJSONArray("eintraege")
         val entries = ArrayList<FileEntry>(list.length())
@@ -92,36 +121,32 @@ private fun fileList(host: String, path: String, code: String?): List<FileEntry>
                 )
             )
         }
-        return entries
-    } finally {
-        connection.disconnect()
+        entries
     }
 }
 
 private fun downloadFile(
     context: Context,
     host: String,
+    pcName: String,
     path: String,
     name: String,
     code: String?
 ): Boolean {
     val encoded = URLEncoder.encode(path, "UTF-8")
-    val connection = fileConnection(host, "/download?path=$encoded", code)
-    return try {
-        if (connection.responseCode != 200) return false
+    return fileRequest(context, host, pcName, "GET", "/download?path=$encoded", code).use { response ->
+        if (response.status != 200) return@use false
         val values = ContentValues().apply {
             put(MediaStore.Downloads.DISPLAY_NAME, name)
             put(MediaStore.Downloads.MIME_TYPE, "application/octet-stream")
             put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
         }
         val target = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-            ?: return false
+            ?: return@use false
         context.contentResolver.openOutputStream(target)?.use { output ->
-            connection.inputStream.use { input -> input.copyTo(output) }
-        } ?: return false
+            response.body.copyTo(output)
+        } ?: return@use false
         true
-    } finally {
-        connection.disconnect()
     }
 }
 
@@ -139,36 +164,40 @@ private fun fileName(context: Context, uri: Uri): String? {
 private fun uploadFile(
     context: Context,
     host: String,
+    pcName: String,
     destinationPath: String,
     uri: Uri,
     code: String?
 ): Boolean {
     val encoded = URLEncoder.encode(destinationPath, "UTF-8")
-    val connection = fileConnection(host, "/upload?path=$encoded", code)
-    return try {
-        connection.requestMethod = "POST"
-        connection.doOutput = true
-        val length = context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: -1L
-        if (length >= 0) {
-            connection.setFixedLengthStreamingMode(length)
-        } else {
-            val data = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                ?: return false
-            connection.setFixedLengthStreamingMode(data.size)
-            connection.outputStream.use { it.write(data) }
-            return connection.responseCode == 200
-        }
-        context.contentResolver.openInputStream(uri)?.use { input ->
-            connection.outputStream.use { output -> input.copyTo(output) }
-        } ?: return false
-        connection.responseCode == 200
-    } finally {
-        connection.disconnect()
+    val declaredLength = context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: -1L
+    val buffered = if (declaredLength < 0) {
+        context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return false
+    } else {
+        null
     }
+    val bodyLength = declaredLength.takeIf { it >= 0 } ?: buffered!!.size.toLong()
+    return fileRequest(
+        context,
+        host,
+        pcName,
+        "POST",
+        "/upload?path=$encoded",
+        code,
+        bodyLength = bodyLength
+    ) { output ->
+        if (buffered != null) {
+            output.write(buffered)
+        } else {
+            val input = context.contentResolver.openInputStream(uri)
+                ?: throw IOException("Datei nicht lesbar")
+            input.use { it.copyTo(output) }
+        }
+    }.use { it.status == 200 }
 }
 
 @Composable
-fun StreamdFiles(host: String, authCode: () -> String?, onClose: () -> Unit) {
+fun StreamdFiles(host: String, pcName: String, authCode: () -> String?, onClose: () -> Unit) {
     val context = LocalContext.current
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
@@ -182,7 +211,7 @@ fun StreamdFiles(host: String, authCode: () -> String?, onClose: () -> Unit) {
         loading = true
         scope.launch {
             val result = withContext(Dispatchers.IO) {
-                runCatching { fileList(host, newPath, authCode()) }
+                runCatching { fileList(context, host, pcName, newPath, authCode()) }
             }
             result.onSuccess {
                 entries = it
@@ -207,7 +236,7 @@ fun StreamdFiles(host: String, authCode: () -> String?, onClose: () -> Unit) {
                 scope.launch {
                     loading = true
                     val ok = withContext(Dispatchers.IO) {
-                        runCatching { uploadFile(context, host, target, uri, authCode()) }
+                        runCatching { uploadFile(context, host, pcName, target, uri, authCode()) }
                             .getOrDefault(false)
                     }
                     loading = false
@@ -293,7 +322,7 @@ fun StreamdFiles(host: String, authCode: () -> String?, onClose: () -> Unit) {
                                             val ok = withContext(Dispatchers.IO) {
                                                 runCatching {
                                                     downloadFile(
-                                                        context, host, source, entry.name, authCode()
+                                                        context, host, pcName, source, entry.name, authCode()
                                                     )
                                                 }.getOrDefault(false)
                                             }

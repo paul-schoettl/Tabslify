@@ -13,6 +13,8 @@ import android.net.wifi.WifiManager
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import com.tabslify.core.logging.Log
+import com.tabslify.quiethoursnotificationhelper.LanStreamProbeResult
+import com.tabslify.quiethoursnotificationhelper.lanStreamProbe
 import com.tabslify.quiethoursnotificationhelper.laptopName
 import com.tabslify.quiethoursnotificationhelper.resolveSyncSecret
 import com.tabslify.tabs.authenticator.TotpGenerator
@@ -95,25 +97,26 @@ data class StreamProbe(val reason: StreamProbeReason) {
     val reachable: Boolean get() = reason == StreamProbeReason.OK
 }
 
-private fun streamTcpOnce(host: String, port: Int, timeoutMs: Int): StreamProbeReason {
-    return try {
-        Socket().use {
-            it.tcpNoDelay = true
-            it.connect(InetSocketAddress(host, port), timeoutMs)
+    private fun streamTcpOnce(
+        context: Context,
+        host: String,
+        port: Int,
+        pcName: String,
+        timeoutMs: Int
+    ): StreamProbeReason {
+        return when (lanStreamProbe(context, host, port, pcName, timeoutMs)) {
+            LanStreamProbeResult.OK -> StreamProbeReason.OK
+            LanStreamProbeResult.TIMEOUT -> StreamProbeReason.TIMEOUT
+            LanStreamProbeResult.REFUSED -> StreamProbeReason.REFUSED
+            LanStreamProbeResult.ERROR -> StreamProbeReason.ERROR
         }
-        StreamProbeReason.OK
-    } catch (_: java.net.SocketTimeoutException) {
-        StreamProbeReason.TIMEOUT
-    } catch (_: java.net.ConnectException) {
-        StreamProbeReason.REFUSED
-    } catch (_: Exception) {
-        StreamProbeReason.ERROR
     }
-}
 
 fun streamTcpProbe(
+    context: Context,
     host: String,
     port: Int,
+    pcName: String,
     attempts: Int = 3,
     timeoutMs: Int = 2500,
     pauseMs: Long = 400
@@ -121,7 +124,7 @@ fun streamTcpProbe(
     if (host.isBlank() || port !in 1..65535) return StreamProbe(StreamProbeReason.ERROR)
     var last = StreamProbeReason.TIMEOUT
     repeat(attempts.coerceAtLeast(1)) { index ->
-        last = streamTcpOnce(host, port, timeoutMs)
+        last = streamTcpOnce(context, host, port, pcName, timeoutMs)
         if (last == StreamProbeReason.OK) return StreamProbe(StreamProbeReason.OK)
         if (index < attempts - 1 && pauseMs > 0) Thread.sleep(pauseMs)
     }

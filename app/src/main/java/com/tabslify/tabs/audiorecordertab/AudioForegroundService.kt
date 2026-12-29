@@ -23,17 +23,23 @@ import android.media.projection.MediaProjectionManager
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.tabslify.R
+import com.tabslify.core.functions.MicStreamState
 import com.tabslify.core.functions.VoiceState
+import com.tabslify.quiethoursnotificationhelper.LanStreamConnection
+import com.tabslify.quiethoursnotificationhelper.lanStreamConnect
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 private const val PLAYBACK_SAMPLE_RATE = 48000
 private const val PLAYBACK_CHANNEL_COUNT = 2
 private const val PLAYBACK_BYTES_PER_FRAME = 4
+private const val MIC_STREAM_SAMPLE_RATE = 16000
+private const val MIC_STREAM_CHUNK_BYTES = 3200
 
 class AudioForegroundService : Service() {
     private var recorder: MediaRecorder? = null
@@ -44,28 +50,40 @@ class AudioForegroundService : Service() {
     @Volatile
     private var capturingPlayback = false
     private var muxerTrackIndex = -1
+    private var micStreamJob: Job? = null
+    private var micStreamConnection: LanStreamConnection? = null
+    private var micRecord: AudioRecord? = null
 
     private val serviceScope = CoroutineScope(
         SupervisorJob() + Dispatchers.IO
     )
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val filePath = intent?.getStringExtra("filePath") ?: return START_NOT_STICKY
-        val isMediaRecorderMode = intent.getBooleanExtra("isMediaRecorderMode", false)
+        val cmd = intent ?: return START_NOT_STICKY
+        val streamMic = cmd.getBooleanExtra("streamMic", false)
+        val filePath = cmd.getStringExtra("filePath")
+        if (!streamMic && filePath == null) return START_NOT_STICKY
+        val isMediaRecorderMode = cmd.getBooleanExtra("isMediaRecorderMode", false)
         try {
             createNotificationChannel()
-            if (isMediaRecorderMode) {
-                val resultCode = intent.getIntExtra("resultCode", 0)
-                val data = intent.getParcelableExtra("data", Intent::class.java)
+            if (streamMic) {
+                val host = cmd.getStringExtra("host") ?: ""
+                val port = cmd.getIntExtra("port", 0)
+                val pcName = cmd.getStringExtra("pcName") ?: ""
+                startForeground(1, safeNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+                startMicStream(host, port, pcName)
+            } else if (isMediaRecorderMode) {
+                val resultCode = cmd.getIntExtra("resultCode", 0)
+                val data = cmd.getParcelableExtra("data", Intent::class.java)
                 if (data == null) {
                     stopSelf()
                     return START_NOT_STICKY
                 }
                 startForeground(1, safeNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
-                startPlaybackCapture(resultCode, data, filePath)
+                startPlaybackCapture(resultCode, data, filePath ?: "")
             } else {
                 startForeground(1, safeNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
-                startRecording(filePath)
+                startRecording(filePath ?: "")
             }
         } catch (_: Exception) {
             stopSelf()
@@ -98,6 +116,75 @@ class AudioForegroundService : Service() {
                 recorder = null
             }
             throw e
+        }
+    }
+
+    private fun startMicStream(host: String, port: Int, pcName: String) {
+        if (host.isBlank() || port <= 0) {
+            stopSelf()
+            return
+        }
+        micStreamJob = serviceScope.launch(Dispatchers.IO) {
+            try {
+                val minBuffer = AudioRecord.getMinBufferSize(
+                    MIC_STREAM_SAMPLE_RATE,
+                    AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT
+                )
+                val audioFormat = AudioFormat.Builder()
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setSampleRate(MIC_STREAM_SAMPLE_RATE)
+                    .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
+                    .build()
+                val record = AudioRecord.Builder()
+                    .setAudioSource(MediaRecorder.AudioSource.MIC)
+                    .setAudioFormat(audioFormat)
+                    .setBufferSizeInBytes(maxOf(minBuffer * 4, 4096))
+                    .build()
+                micRecord = record
+                if (record.state != AudioRecord.STATE_INITIALIZED) {
+                    throw IllegalStateException("AudioRecord nicht initialisiert")
+                }
+                val connection = lanStreamConnect(
+                    applicationContext,
+                    host,
+                    port,
+                    pcName,
+                    connectTimeoutMs = 5_000,
+                    readTimeoutMs = 10_000
+                )
+                micStreamConnection = connection
+                record.startRecording()
+                MicStreamState.streaming = true
+                val buffer = ByteArray(MIC_STREAM_CHUNK_BYTES)
+                while (isActive) {
+                    val read = record.read(buffer, 0, buffer.size)
+                    if (read > 0) {
+                        connection.output.write(buffer, 0, read)
+                        connection.output.flush()
+                    } else if (read < 0) {
+                        break
+                    }
+                }
+            } catch (_: Exception) {
+            } finally {
+                MicStreamState.streaming = false
+                try {
+                    micRecord?.stop()
+                } catch (_: Exception) {
+                }
+                try {
+                    micRecord?.release()
+                } catch (_: Exception) {
+                }
+                micRecord = null
+                try {
+                    micStreamConnection?.close()
+                } catch (_: Exception) {
+                }
+                micStreamConnection = null
+                stopSelf()
+            }
         }
     }
 
@@ -333,6 +420,23 @@ class AudioForegroundService : Service() {
 
     override fun onDestroy() {
         VoiceState.recording = false
+        MicStreamState.streaming = false
+        micStreamJob?.cancel()
+        micStreamJob = null
+        try {
+            micRecord?.stop()
+        } catch (_: Exception) {
+        }
+        try {
+            micRecord?.release()
+        } catch (_: Exception) {
+        }
+        micRecord = null
+        try {
+            micStreamConnection?.close()
+        } catch (_: Exception) {
+        }
+        micStreamConnection = null
         stopForeground(STOP_FOREGROUND_REMOVE)
         try {
             recorder?.stop()
