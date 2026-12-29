@@ -539,6 +539,10 @@ fun SuggestionTabContent() {
                         }
                     }
                 }
+
+                Spacer(Modifier.height(24.dp))
+
+                PodcastSection(refreshKey = refreshKey)
             }
         }
     }

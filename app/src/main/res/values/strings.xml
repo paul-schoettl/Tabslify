@@ -19,6 +19,13 @@
     <string name="suggestion_feedback_loading">Neue Empfehlung wird geladen …</string>
     <string name="suggestion_feedback_error">Feedback konnte nicht gespeichert werden</string>
     <string name="suggestion_feedback_timeout">Keine neue Empfehlung erhalten. Bitte später erneut versuchen.</string>
+    <string name="podcast_section_title">Tech-News-Podcast</string>
+    <string name="podcast_section_subtitle">Täglich neu</string>
+    <string name="podcast_section_empty">Noch keine Podcasts veröffentlicht.</string>
+    <string name="podcast_section_error">Podcasts konnten nicht geladen werden</string>
+    <string name="podcast_play">Podcast abspielen</string>
+    <string name="podcast_pause">Podcast pausieren</string>
+    <string name="podcast_playback_error">Wiedergabe fehlgeschlagen: %1$s</string>
     <string name="mix_widget_label">Tabslify Mix</string>
     <string name="mix_widget_description">Zufälliger Mix aus Musik, KI-Zusammenfassung und YouTube-Empfehlung</string>
     <string name="mix_widget_greeting_default">Hallo</string>

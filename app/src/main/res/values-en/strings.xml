@@ -2367,6 +2367,13 @@
     <string name="suggestion_feedback_loading">Loading a new suggestion …</string>
     <string name="suggestion_feedback_error">Could not save feedback</string>
     <string name="suggestion_feedback_timeout">No new suggestion received. Please try again later.</string>
+    <string name="podcast_section_title">Tech news podcast</string>
+    <string name="podcast_section_subtitle">Fresh every day</string>
+    <string name="podcast_section_empty">No podcasts published yet.</string>
+    <string name="podcast_section_error">Could not load the podcasts</string>
+    <string name="podcast_play">Play podcast</string>
+    <string name="podcast_pause">Pause podcast</string>
+    <string name="podcast_playback_error">Playback failed: %1$s</string>
     <string name="update_title">App update</string>
     <string name="update_subtitle">Download the APK in parts from Supabase Storage, verify it and install it</string>
     <string name="update_installed">Installed: %1$s (versionCode %2$d)</string>

@@ -202,32 +202,14 @@ suspend fun fetchPodcastFeed(feedUrl: String): Document = withContext(Dispatcher
     val xml = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
     conn.disconnect()
     val factory = DocumentBuilderFactory.newInstance()
-    try {
-        factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
-    } catch (_: Exception) {
-    }
-    try {
-        factory.setFeature("http://xml.org/sax/features/external-general-entities", false)
-        factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false)
-        factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true)
-    } catch (_: Exception) {
-    }
-    runCatching {
-        factory.setAttribute("http://javax.xml.XMLConstants/property/accessExternalDTD", "")
-    }.onFailure {
-        errorInsert("podcastCheck", "XML-DTD-Zugriff konnte nicht deaktiviert werden: ${it.message}", Instant.now().toString(), "WARN")
-    }
-    runCatching {
-        factory.setAttribute("http://javax.xml.XMLConstants/property/accessExternalSchema", "")
-    }.onFailure {
-        errorInsert("podcastCheck", "XML-Schema-Zugriff konnte nicht deaktiviert werden: ${it.message}", Instant.now().toString(), "WARN")
-    }
-    runCatching { factory.isXIncludeAware = false }.onFailure {
-        errorInsert("podcastCheck", "XML-XInclude konnte nicht deaktiviert werden: ${it.message}", Instant.now().toString(), "WARN")
-    }
-    runCatching { factory.isExpandEntityReferences = false }.onFailure {
-        errorInsert("podcastCheck", "XML-Entity-Erweiterung konnte nicht deaktiviert werden: ${it.message}", Instant.now().toString(), "WARN")
-    }
+    runCatching { factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
+    runCatching { factory.setFeature("http://xml.org/sax/features/external-general-entities", false) }
+    runCatching { factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
+    runCatching { factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true) }
+    runCatching { factory.setAttribute("http://javax.xml.XMLConstants/property/accessExternalDTD", "") }
+    runCatching { factory.setAttribute("http://javax.xml.XMLConstants/property/accessExternalSchema", "") }
+    runCatching { factory.isXIncludeAware = false }
+    runCatching { factory.isExpandEntityReferences = false }
     val builder = factory.newDocumentBuilder()
     builder.setEntityResolver { _, _ -> InputSource(StringReader("")) }
     builder.parse(InputSource(StringReader(xml)))
