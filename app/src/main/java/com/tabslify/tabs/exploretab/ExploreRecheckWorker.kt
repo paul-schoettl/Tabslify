@@ -6,7 +6,6 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
-import com.tabslify.core.logging.LogThrottle
 import com.tabslify.core.ui.FeatureToggle
 import com.tabslify.core.ui.isFeatureEnabled
 import java.time.LocalDateTime
@@ -39,18 +38,12 @@ class ExploreRecheckWorker(ctx: Context, params: WorkerParameters) : CoroutineWo
             val req = OneTimeWorkRequestBuilder<ExploreRecheckWorker>()
                 .setInitialDelay(delay, TimeUnit.MILLISECONDS)
                 .build()
-            runCatching {
-                WorkManager.getInstance(appCtx)
-                    .enqueueUniqueWork(TAG, ExistingWorkPolicy.KEEP, req)
-            }.onFailure { e ->
-                LogThrottle.warn(TAG, "night-pause-schedule", "Night-Pause nicht planbar: ${e.message}")
-            }
+            WorkManager.getInstance(appCtx)
+                .enqueueUniqueWork(TAG, ExistingWorkPolicy.KEEP, req)
         }
 
         fun cancelNightPause(context: Context) {
-            runCatching {
-                WorkManager.getInstance(context.applicationContext).cancelUniqueWork(TAG)
-            }
+            WorkManager.getInstance(context.applicationContext).cancelUniqueWork(TAG)
         }
     }
 }

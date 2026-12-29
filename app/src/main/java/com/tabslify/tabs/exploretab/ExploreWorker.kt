@@ -7,6 +7,7 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import kotlinx.coroutines.CancellationException
 import java.util.concurrent.TimeUnit
 
 class ExploreWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
@@ -21,10 +22,21 @@ class ExploreWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
 
         val repo = ExploreRepository(appCtx)
 
-        runCatching { runExploreMaintenance(appCtx, repo) }
-            .onFailure { reportExploreMaintenanceError("watchdogMaintenance", it) }
+        try {
+            runExploreMaintenance(appCtx, repo)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            reportExploreMaintenanceError("watchdogMaintenance", e)
+        }
 
-        val latest = runCatching { repo.latestPointTimestamp() }.getOrNull()
+        val latest = try {
+            repo.latestPointTimestamp()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
         if (latest == null) {
             logExploreStallEvent(repo, EXPLORE_STALE_AFTER_MS)
             ExploreLocationTracker.selfHealStall(appCtx)

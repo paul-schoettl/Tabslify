@@ -304,6 +304,13 @@ object ExploreLocationTracker {
         } catch (e: Exception) {
             errorInsertLocal("ExploreTracker", "LampWidgetSync reportOff fehlgeschlagen: ${e.message}", "WARN")
         }
+        try {
+            com.tabslify.widget.LampWidgetSync.reportHosesOff(appCtx, "explore_verlassen")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            errorInsertLocal("ExploreTracker", "LampWidgetSync reportHosesOff fehlgeschlagen: ${e.message}", "WARN")
+        }
     }
 
     private fun presence(context: Context): String? =
@@ -903,7 +910,7 @@ object ExploreLocationTracker {
         }
         ExploreNightRestartWorker.cancel(appCtx)
         ExploreNetworkWatcher.arm(appCtx)
-        runCatching { registerGeofence(appCtx) }
+        registerGeofence(appCtx)
         ExploreRecheckWorker.scheduleNightPause(appCtx)
     }
 

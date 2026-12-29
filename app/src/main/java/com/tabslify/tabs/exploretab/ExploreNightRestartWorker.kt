@@ -5,6 +5,9 @@ import androidx.work.CoroutineWorker
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.tabslify.core.ui.FeatureToggle
+import com.tabslify.core.ui.isFeatureEnabled
+import kotlinx.coroutines.CancellationException
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.util.concurrent.TimeUnit
@@ -14,11 +17,18 @@ class ExploreNightRestartWorker(ctx: Context, params: WorkerParameters) : Corout
         val appCtx = applicationContext
         val repo = ExploreRepository(appCtx)
 
-        runCatching { runExploreMaintenance(appCtx, repo) }
-            .onFailure { reportExploreMaintenanceError("nightRestart", it) }
-
-        ExploreLocationTracker.start(appCtx)
-        schedule(appCtx)
+        try {
+            runExploreMaintenance(appCtx, repo)
+            ExploreLocationTracker.start(appCtx)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            reportExploreMaintenanceError("nightRestart", e)
+        } finally {
+            if (isFeatureEnabled(appCtx, FeatureToggle.EXPLORE)) {
+                schedule(appCtx)
+            }
+        }
         return Result.success()
     }
 

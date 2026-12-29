@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import com.tabslify.core.logging.LogThrottle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -59,6 +60,15 @@ object ExploreNetworkWatcher {
         recheckJob = null
         pendingLabel = null
         runCatching { manager?.unregisterNetworkCallback(watcher) }
+            .exceptionOrNull()
+            ?.let { error ->
+                LogThrottle.warn(
+                    "ExploreNetworkWatcher",
+                    "unregister-network-callback",
+                    "Netzwerk-Callback konnte nicht abgemeldet werden",
+                    throwable = error
+                )
+            }
         callback = null
         manager = null
     }
