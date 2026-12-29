@@ -244,6 +244,7 @@ fun MediaTab(
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .padding(top = contentPadding.calculateTopPadding())
             .background(Color.Transparent)
     ) {
         Scaffold(
@@ -274,7 +275,6 @@ fun MediaTab(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(top = contentPadding.calculateTopPadding())
             ) {
                 if (state.permissionGranted == false) {
                     Box(
