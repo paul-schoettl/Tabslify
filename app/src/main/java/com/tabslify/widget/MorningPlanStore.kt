@@ -44,13 +44,13 @@ object MorningPlanStore {
     )
 
     fun isVisible(now: LocalTime = LocalTime.now()): Boolean =
-        !now.isBefore(LocalTime.of(20, 0)) || now.isBefore(LocalTime.of(9, 0))
+        !now.isBefore(LocalTime.of(20, 0)) || now.isBefore(LocalTime.of(10, 0))
 
     fun targetDate(now: LocalTime = LocalTime.now(), today: LocalDate = LocalDate.now()): LocalDate =
-        if (now.isBefore(LocalTime.of(9, 0))) today else today.plusDays(1)
+        if (now.isBefore(LocalTime.of(10, 0))) today else today.plusDays(1)
 
     fun isForToday(now: LocalTime = LocalTime.now()): Boolean =
-        now.isBefore(LocalTime.of(9, 0))
+        now.isBefore(LocalTime.of(10, 0))
 
     fun isFinished(plan: Plan, now: LocalTime = LocalTime.now()): Boolean {
         if (!isForToday(now)) return false
@@ -73,7 +73,15 @@ object MorningPlanStore {
     fun timePair(plan: Plan): String {
         val start = if (plan.mode == "free") plan.wlanAt else plan.lightAt
         val second = if (plan.mode == "free") plan.wakeAt ?: plan.wlanAt else plan.wlanAt
-        return "${shortTime(start)}/${shortTime(second)}"
+        if (plan.mode != "free") return "${shortTime(start)}/${shortTime(second)}"
+        fun minutesOf(raw: String?): Int {
+            val parts = (raw ?: "").trim().split(':')
+            val hour = parts.getOrNull(0)?.toIntOrNull() ?: return Int.MAX_VALUE
+            val minute = parts.getOrNull(1)?.toIntOrNull() ?: 0
+            return hour * 60 + minute
+        }
+        val ordered = listOf(start, second).sortedBy { minutesOf(it) }
+        return "${shortTime(ordered[0])}/${shortTime(ordered[1])}"
     }
 
     private fun prefs(context: Context) =
@@ -184,23 +192,31 @@ object MorningPlanStore {
         val today = now.toLocalDate()
         val candidates = mutableListOf<LocalDateTime>()
         candidates += today.atTime(20, 0)
-        candidates += today.atTime(9, 0)
+        candidates += today.atTime(10, 0)
         candidates += today.plusDays(1).atTime(0, 0)
+        val currentTime = now.toLocalTime()
+        val visible = !currentTime.isBefore(LocalTime.of(20, 0)) || currentTime.isBefore(LocalTime.of(10, 0))
+        if (visible && plan?.mode == "free") {
+            val rounded = now.withSecond(0).withNano(0)
+            var nextQuarter = rounded.plusMinutes(((15 - rounded.minute % 15) % 15).toLong())
+            if (!nextQuarter.isAfter(now)) nextQuarter = nextQuarter.plusMinutes(15L)
+            candidates += nextQuarter
+        }
         plan?.let { p ->
             val base = targetDate(now.toLocalTime(), today)
             val startRaw = if (p.mode == "free") p.wlanAt else p.lightAt
             if (!startRaw.isNullOrBlank()) {
                 runCatching {
                     val parts = startRaw.trim().split(':')
-                    candidates += base.atTime(parts[0].toInt(), parts[1].toInt())
-                }
+                    base.atTime(parts[0].toInt(), parts[1].toInt())
+                }.getOrNull()?.let { candidates += it }
             }
             val endRaw = if (p.mode == "free") p.wakeAt ?: p.wlanAt else p.wlanAt
             if (!endRaw.isNullOrBlank()) {
                 runCatching {
                     val parts = endRaw.trim().split(':')
-                    candidates += base.atTime(parts[0].toInt(), parts[1].toInt()).plusMinutes(6)
-                }
+                    base.atTime(parts[0].toInt(), parts[1].toInt()).plusMinutes(6)
+                }.getOrNull()?.let { candidates += it }
             }
         }
         val next = candidates
@@ -208,6 +224,31 @@ object MorningPlanStore {
             .filter { it - System.currentTimeMillis() > MIN_DELAY_MS }
             .minOrNull() ?: return null
         return next - System.currentTimeMillis()
+    }
+
+    fun scheduleWakeEvidence(context: Context, plan: Plan?) {
+        plan ?: return
+        if (plan.mode != "free") return
+        val wake = plan.wakeAt ?: return
+        val trigger = runCatching {
+            val parts = wake.trim().split(':')
+            LocalDate.parse(plan.date)
+                .atTime(parts[0].toInt(), parts[1].toInt())
+                .minusMinutes(10)
+                .atZone(java.time.ZoneId.systemDefault())
+                .toInstant()
+                .toEpochMilli()
+        }.getOrNull() ?: return
+        if (trigger <= System.currentTimeMillis()) return
+
+        val pending = PendingIntent.getBroadcast(
+            context,
+            7,
+            Intent(context, WakeEvidenceReceiver::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val manager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        ExactAlarms.setExactOrWindow(manager, trigger, pending, 5 * 60_000L)
     }
 
     fun scheduleNextBoundary(context: Context, plan: Plan?) {

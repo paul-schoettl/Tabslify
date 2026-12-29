@@ -73,6 +73,14 @@ class CommandCodeWidgetRefreshWorker(
                 Log.w(TAG, "Rollladen-Abgleich fehlgeschlagen: ${e.message}")
             }
 
+            try {
+                PhoneActivityWatcher.sync(app)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Unlock-Abgleich fehlgeschlagen: ${e.message}")
+            }
+
             val morningPlan = try {
                 MorningPlanStore.refresh(app)
             } catch (e: CancellationException) {
@@ -135,6 +143,7 @@ class CommandCodeWidgetRefreshWorker(
                 snapshot
             )
             MorningPlanStore.scheduleNextBoundary(app, morningPlan ?: MorningPlanStore.cached(app))
+            MorningPlanStore.scheduleWakeEvidence(app, morningPlan ?: MorningPlanStore.cached(app))
             val cached = snapshot != null
             CommandCodeWidgetRenderer.logRender(snapshot, cached)
             RefreshGate.mark(app)

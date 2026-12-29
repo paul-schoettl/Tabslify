@@ -167,6 +167,10 @@
             android:exported="false" />
 
         <receiver
+            android:name=".widget.WakeEvidenceReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".quiethoursnotificationhelper.QhnsWatchdogReceiver"
             android:exported="false" />
 
