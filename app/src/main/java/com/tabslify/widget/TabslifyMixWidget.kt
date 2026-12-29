@@ -48,6 +48,7 @@ class TabslifyMixWidget : AppWidgetProvider() {
 
         fun requestUpdate(context: Context) {
             val app = context.applicationContext
+            if (MixWidgetRenderer.widgetIds(app).isEmpty()) return
             MixWidgetStore.bumpSeed(app)
             MixWidgetStore.setRefreshing(app, true)
             MixWidgetRenderer.push(app)
