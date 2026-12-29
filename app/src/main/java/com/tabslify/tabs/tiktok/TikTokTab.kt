@@ -12,6 +12,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -21,6 +22,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -65,15 +67,21 @@ fun TikTokTabContent(svm: SharedViewModel = viewModel()) {
     val scope = rememberCoroutineScope()
     val feed by TikTokDmClient.feed.collectAsState()
     val loadingConv by TikTokDmClient.loadingConversation.collectAsState()
+    val missingSession by TikTokDmClient.missingSession.collectAsState()
     val frontierConnected by TikTokFrontier.connected.collectAsState()
     var isLoading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var route by remember { mutableStateOf<TikTokRoute>(TikTokRoute.Inbox) }
+    val inboxListState = rememberLazyListState()
+    var inboxQuery by rememberSaveable { mutableStateOf("") }
+    var inboxFilterName by rememberSaveable { mutableStateOf(InboxFilter.ALL.name) }
+    val inboxFilter = runCatching { InboxFilter.valueOf(inboxFilterName) }.getOrDefault(InboxFilter.ALL)
     var mediaViewerIndex by remember { mutableIntStateOf(-1) }
     var mediaViewerList by remember { mutableStateOf<List<TikTokMessage>>(emptyList()) }
     var diagnosticsOpen by remember { mutableStateOf(false) }
     val pendingConv by svm.pendingTikTokOpen.collectAsState()
     var appliedConv by remember { mutableStateOf<String?>(null) }
+    var lastActiveChatId by remember { mutableStateOf("") }
     val lifecycleOwner = LocalLifecycleOwner.current
 
     LaunchedEffect(pendingConv, appliedConv, feed.conversations) {
@@ -87,19 +95,11 @@ fun TikTokTabContent(svm: SharedViewModel = viewModel()) {
         scope.launch {
             runCatching { TikTokDmClient.openConversation(context, match.convId) }
                 .onFailure { error = it.message }
-            tiktokTabBestEffort("Nachrichten bestätigen") {
-                TikTokDmClient.ackMessages(context, match.convId)
-            }
-        }
-        scope.launch {
-            tiktokTabBestEffort("Konversation als gelesen markieren") {
-                TikTokDmClient.markRead(context, match.convId)
-            }
         }
     }
 
-    LaunchedEffect(lifecycleOwner) {
-        lifecycleOwner.lifecycle.addObserver(object : androidx.lifecycle.DefaultLifecycleObserver {
+    DisposableEffect(lifecycleOwner) {
+        val observer = object : androidx.lifecycle.DefaultLifecycleObserver {
             override fun onStart(owner: androidx.lifecycle.LifecycleOwner) {
                 TikTokDmClient.setForeground(true)
             }
@@ -107,7 +107,22 @@ fun TikTokTabContent(svm: SharedViewModel = viewModel()) {
             override fun onStop(owner: androidx.lifecycle.LifecycleOwner) {
                 TikTokDmClient.setForeground(false)
             }
-        })
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        TikTokDmClient.setForeground(
+            lifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+        )
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(route) {
+        val activeChatId = (route as? TikTokRoute.Chat)?.convId.orEmpty()
+        if (lastActiveChatId.isNotEmpty() && lastActiveChatId != activeChatId) {
+            TikTokDmClient.setOpenConversation("")
+            TikTokDmClient.markConversationSeen(context, lastActiveChatId)
+        }
+        TikTokDmClient.setOpenConversation(activeChatId)
+        lastActiveChatId = activeChatId
     }
 
     fun reload() {
@@ -136,22 +151,18 @@ fun TikTokTabContent(svm: SharedViewModel = viewModel()) {
         route = TikTokRoute.Chat(conversation.convId)
         TikTokDmClient.setOpenConversation(conversation.convId)
         scope.launch {
-            tiktokTabBestEffort("Konversation als gelesen markieren") {
-                TikTokDmClient.markRead(context, conversation.convId)
-            }
-        }
-        scope.launch {
             tiktokTabBestEffort("Konversation öffnen") {
                 TikTokDmClient.openConversation(context, conversation.convId)
-            }
-            tiktokTabBestEffort("Nachrichten bestätigen") {
-                TikTokDmClient.ackMessages(context, conversation.convId)
             }
         }
     }
 
     fun backToInbox() {
+        val leavingConversation = (route as? TikTokRoute.Chat)?.convId
         TikTokDmClient.setOpenConversation("")
+        if (!leavingConversation.isNullOrEmpty()) {
+            TikTokDmClient.markConversationSeen(context, leavingConversation)
+        }
         route = TikTokRoute.Inbox
         scope.launch {
             tiktokTabBestEffort("Chat-Liste aktualisieren") {
@@ -195,8 +206,13 @@ fun TikTokTabContent(svm: SharedViewModel = viewModel()) {
                     TikTokRoute.Inbox -> TikTokInboxScreen(
                         feed = feed,
                         isLoading = isLoading,
-                        error = error,
+                        error = error ?: missingSession,
                         selfUid = feed.selfId,
+                        listState = inboxListState,
+                        query = inboxQuery,
+                        onQueryChange = { inboxQuery = it },
+                        filter = inboxFilter,
+                        onFilterChange = { inboxFilterName = it.name },
                         onRefresh = { reload() },
                         onOpenFeed = { route = TikTokRoute.Feed },
                         onOpenLibrary = { route = TikTokRoute.Library },

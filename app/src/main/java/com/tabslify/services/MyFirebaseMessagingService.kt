@@ -35,6 +35,7 @@ import com.tabslify.tabs.tiktok.TikTokDmClient
 import com.tabslify.tabs.tiktok.TikTokPushStore
 import com.tabslify.tabs.tiktok.cancelTikTokPushNotification
 import com.tabslify.tabs.tiktok.cancelTikTokPushNotificationAndReport
+import com.tabslify.tabs.tiktok.tiktokPushAllowed
 import com.tabslify.tabs.tiktok.tiktokPushNotificationId
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -53,6 +54,8 @@ class MyFirebaseMessagingService : FirebaseMessagingService() {
                 .subscribeToTopic(AI_NOTIFY_TOPIC)
             FirebaseMessaging.getInstance()
                 .subscribeToTopic("emails")
+        }
+        if (tiktokPushAllowed()) {
             FirebaseMessaging.getInstance()
                 .subscribeToTopic(TIKTOK_PUSH_TOPIC)
         }
@@ -61,7 +64,7 @@ class MyFirebaseMessagingService : FirebaseMessagingService() {
     override fun onMessageReceived(remoteMessage: RemoteMessage) {
         super.onMessageReceived(remoteMessage)
         Log.d("FCM", "Message received: $remoteMessage")
-        if (remoteMessage.data["channel"] == TIKTOK_PUSH_CHANNEL && prvt()) {
+        if (remoteMessage.data["channel"] == TIKTOK_PUSH_CHANNEL && tiktokPushAllowed()) {
             handleTikTokPush(remoteMessage.data)
             return
         }

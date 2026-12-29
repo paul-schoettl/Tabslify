@@ -22,7 +22,7 @@ object TikTokAvatarStore {
 
     private val locks = ConcurrentHashMap<String, Mutex>()
     private val failures = ConcurrentHashMap<String, Long>()
-    private const val FEHLSCHLAG_SPERRE_MS = 30L * 60L * 1000L
+    private const val FEHLSCHLAG_SPERRE_MS = 30_000L
 
     fun folder(context: Context): File =
         File(context.cacheDir, ORDNER).apply { if (!exists()) mkdirs() }

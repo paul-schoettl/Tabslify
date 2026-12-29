@@ -2,6 +2,8 @@ package com.tabslify.tabs.tiktok
 
 import android.app.NotificationManager
 import android.content.Context
+import com.tabslify.core.objects.Config
+import com.tabslify.core.objects.prvt
 
 const val TIKTOK_PUSH_TOPIC = "tiktok"
 const val TIKTOK_PUSH_CHANNEL = "tiktok_dm"
@@ -14,6 +16,8 @@ const val TIKTOK_PUSH_FUNCTION = "tiktok-push"
 const val TIKTOK_PUSH_MAX_ROWS = 40
 const val TIKTOK_NOTIFICATION_TABLE = "tiktok_notifications"
 const val TIKTOK_PUSH_KIND_READ = "read"
+
+fun tiktokPushAllowed(): Boolean = prvt() && Config.realDevice
 
 fun tiktokPushNotificationId(convId: String): Int = convId.hashCode()
 

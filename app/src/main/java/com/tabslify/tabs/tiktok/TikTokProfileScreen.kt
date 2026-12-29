@@ -272,14 +272,15 @@ fun TikTokProfileScreen(
 @Composable
 private fun MediaTile(message: TikTokMessage, onOpen: () -> Unit) {
     val context = LocalContext.current
-    var localFile by remember(message.id) {
-        mutableStateOf(TikTokImageStore.path(context, message.id).takeIf { it.isNotEmpty() })
+    val cacheKey = TikTokImageStore.keyFor(message)
+    var localFile by remember(cacheKey) {
+        mutableStateOf(TikTokImageStore.path(context, cacheKey).takeIf { it.isNotEmpty() })
     }
-    LaunchedEffect(message.id) {
+    LaunchedEffect(cacheKey, message.mediaUrl) {
         if (localFile != null) return@LaunchedEffect
         val loaded = TikTokImageStore.load(
             context = context,
-            messageId = message.id,
+            messageId = cacheKey,
             url = message.mediaUrl,
             keyHex = message.mediaKey,
             convId = message.convId

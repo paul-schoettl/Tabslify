@@ -259,7 +259,7 @@ object TikTokOfflineDownloader {
             response.bodyAsChannel().cancel(CancellationException("HTTP $code"))
             throw IllegalStateException("HTTP $code")
         }
-        val expected = beginn + length(response)
+        val expected = (if (resume) beginn else 0L) + length(response)
         if (beginn > 0L && !resume) part.delete()
         val kanal = response.bodyAsChannel()
         var loaded = if (resume) beginn else 0L

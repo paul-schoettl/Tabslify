@@ -47,6 +47,7 @@ data class CachedMessage(
     val mediaDuration: Long = 0L,
     val mediaWave: String = "",
     val mediaVid: String = "",
+    val mediaComment: String = "",
     val unknownType: String = "",
     val myReaction: String = "",
     val peerReaction: String = "",

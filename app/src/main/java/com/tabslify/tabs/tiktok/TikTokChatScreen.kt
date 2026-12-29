@@ -8,11 +8,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -39,26 +37,36 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
+import com.tabslify.core.logging.LogThrottle
 import com.tabslify.core.ui.ErrorRed
 import com.tabslify.core.ui.TextPrimary
 import com.tabslify.core.ui.TextSecondary
@@ -67,6 +75,11 @@ import com.tabslify.tabs.tiktok.ui.TikTokAvatar
 import com.tabslify.tabs.tiktok.ui.TikTokStreakChip
 import com.tabslify.tabs.tiktok.ui.TikTokTokens
 import com.tabslify.tabs.tiktok.ui.TikTokTopBar
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -88,6 +101,7 @@ fun TikTokChatScreen(
     onOpenMedia: (TikTokMessage) -> Unit
 ) {
     val context = LocalContext.current
+    val foreground by TikTokDmClient.foreground.collectAsState()
     val scope = rememberCoroutineScope()
     val prefs = remember { context.getSharedPreferences(DRAFT_PREFS, android.content.Context.MODE_PRIVATE) }
     var draft by remember(conversation.convId) {
@@ -102,6 +116,8 @@ fun TikTokChatScreen(
     var offlineSize by remember { mutableLongStateOf(0L) }
     var replyTarget by remember(conversation.convId) { mutableStateOf<TikTokMessage?>(null) }
     val listState = rememberLazyListState()
+    val voicePlayback = remember(conversation.convId) { TikTokVoicePlayback(context.applicationContext, scope) }
+    DisposableEffect(voicePlayback) { onDispose { voicePlayback.release() } }
 
     LaunchedEffect(draft) {
         prefs.edit { putString(conversation.convId, draft) }
@@ -132,8 +148,11 @@ fun TikTokChatScreen(
             }.onFailure {
                 pendingText = null
                 sendError = it.message ?: it.toString()
-                draft = text
-                persistDraft(text)
+                if (draft.isBlank()) {
+                    draft = text
+                    persistDraft(text)
+                }
+                if (replyTarget == null) replyTarget = antwort
             }
             isSending = false
         }
@@ -143,19 +162,110 @@ fun TikTokChatScreen(
     val lastSeenOwnId = remember(ordered, peerReadIndexUs) {
         if (peerReadIndexUs <= 0L) ""
         else ordered
-            .firstOrNull { it.isOwn && it.timestampUs > 0L && it.timestampUs <= peerReadIndexUs }
+            .firstOrNull { it.isOwn && it.chatInfoText() == null && it.timestampUs in 1..peerReadIndexUs }
             ?.id.orEmpty()
     }
-    val firstUnreadId = remember(conversation.convId, ordered.size, conversation.unread) {
-        if (conversation.unread <= 0) "" else ordered.getOrNull(conversation.unread - 1)?.id.orEmpty()
+    val firstUnreadId = remember(conversation.convId, ordered, conversation.unread) {
+        if (conversation.unread <= 0) ""
+        else ordered.filter { !it.isOwn && it.chatInfoText() == null }.getOrNull(conversation.unread - 1)?.id.orEmpty()
     }
     val totalCount = ordered.size
     var lastTriggerTotal by remember(conversation.convId) { mutableIntStateOf(-1) }
-    var seenCount by remember(conversation.convId) { mutableIntStateOf(ordered.size) }
+    var seenNewestTimestamp by remember(conversation.convId) {
+        mutableLongStateOf(ordered.firstOrNull()?.timestamp ?: 0L)
+    }
 
-    LaunchedEffect(totalCount) {
-        val atBottom = listState.firstVisibleItemIndex <= 1
-        if (atBottom) seenCount = totalCount
+    val atBottom by remember(listState) {
+        derivedStateOf {
+            listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset < 24
+        }
+    }
+    LaunchedEffect(atBottom, ordered.firstOrNull()?.id) {
+        if (atBottom) seenNewestTimestamp = ordered.firstOrNull()?.timestamp ?: 0L
+    }
+    val newestIncomingUs = remember(ordered) {
+        ordered.asSequence().filterNot { it.isOwn }.maxOfOrNull { it.timestampUs } ?: 0L
+    }
+    val orderedState = rememberUpdatedState(ordered)
+    val messagesById = remember(ordered) { ordered.associateBy { it.id } }
+    var followBottom by remember(conversation.convId) { mutableStateOf(true) }
+    val newestKey = ordered.firstOrNull()?.let(::chatMessageKey)
+
+    LaunchedEffect(atBottom) {
+        followBottom = atBottom
+    }
+    LaunchedEffect(conversation.convId, newestKey, pendingText != null) {
+        if (followBottom && !listState.isScrollInProgress &&
+            (listState.firstVisibleItemIndex != 0 || listState.firstVisibleItemScrollOffset != 0)
+        ) {
+            listState.scrollToItem(0)
+        }
+    }
+    val previewPaths = remember(conversation.convId) { mutableStateMapOf<TikTokMessage, String>() }
+    val visibleMessages = {
+        val keys = listState.layoutInfo.visibleItemsInfo.mapTo(HashSet()) { it.key }
+        orderedState.value.filter { chatMessageKey(it) in keys }
+    }
+    LaunchedEffect(conversation.convId, listState, foreground) {
+        if (!foreground) return@LaunchedEffect
+        snapshotFlow {
+            visibleMessages().filter {
+                it.mediaKind == "video" || (it.mediaKind != "voice" && it.mediaUrl.isNotEmpty())
+            }
+        }
+            .collectLatest { visible ->
+                val missing = visible.filter { previewPaths[it].isNullOrEmpty() }
+                    .distinctBy { TikTokImageStore.keyFor(it) }
+                suspend fun loadPreview(message: TikTokMessage) {
+                    val path = TikTokImageStore.loadPreview(context, message)
+                    val key = TikTokImageStore.keyFor(message)
+                    visible.filter { TikTokImageStore.keyFor(it) == key && (path.isNotEmpty() || it == message) }
+                        .forEach { previewPaths[it] = path }
+                }
+                missing.firstOrNull()?.let { loadPreview(it) }
+                for (pair in missing.drop(1).chunked(2)) {
+                    coroutineScope { pair.map { async { loadPreview(it) } }.awaitAll() }
+                }
+            }
+    }
+    LaunchedEffect(conversation.convId, listState, foreground) {
+        if (!foreground) {
+            TikTokVideoWarm.clear()
+            return@LaunchedEffect
+        }
+        snapshotFlow {
+            visibleMessages().firstOrNull { it.mediaKind == "video" }
+                ?.let { Triple(it.id, it.mediaStream, it.mediaVid) }
+        }.collectLatest { source ->
+            if (source == null) {
+                TikTokVideoWarm.clear()
+                return@collectLatest
+            }
+            val (messageId, stream, videoId) = source
+            val direct = usableVideoUrls(listOf(stream))
+            val urls = if (direct.isNotEmpty() || videoId.isEmpty()) direct else {
+                try {
+                    TikTokFeedApi.videoById(context, videoId)?.urls.orEmpty()
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    LogThrottle.warn(
+                        "TikTokTab", "tiktok-video-warm", "Video konnte nicht vorgeladen werden"
+                    )
+                    emptyList()
+                }
+            }
+            if (urls.isEmpty()) TikTokVideoWarm.clear()
+            else TikTokVideoWarm.warm(context, messageId, urls, TikTokCookieRepository.cachedCookie(context))
+        }
+    }
+    DisposableEffect(conversation.convId) {
+        onDispose { TikTokVideoWarm.clear() }
+    }
+    LaunchedEffect(atBottom, foreground, newestIncomingUs, conversation.convId) {
+        if (foreground && atBottom && newestIncomingUs > 0L) {
+            TikTokDmClient.markVisibleRead(context, conversation.convId)
+        }
     }
 
     LaunchedEffect(totalCount, hasMore, isLoading, conversation.convId) {
@@ -219,16 +329,21 @@ fun TikTokChatScreen(
                 ),
                 verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
+                if (pendingText != null) {
+                    item(key = "pending-send") {
+                        PendingBubble(text = pendingText.orEmpty(), isSending = isSending)
+                    }
+                }
                 itemsIndexed(
                     items = ordered,
-                    key = { _, it -> it.id.ifEmpty { it.timestamp.toString() + it.text } }
+                    key = { _, message -> chatMessageKey(message) }
                 ) { index, message ->
                     val olderNeighbour = ordered.getOrNull(index + 1)
                     val newerNeighbour = ordered.getOrNull(index - 1)
-                    val sameSenderAsOlder = olderNeighbour != null &&
+                    val sameSenderAsOlder = olderNeighbour != null && olderNeighbour.chatInfoText() == null &&
                         olderNeighbour.isOwn == message.isOwn &&
                         message.timestamp - olderNeighbour.timestamp < GROUP_WINDOW_MS
-                    val sameSenderAsNewer = newerNeighbour != null &&
+                    val sameSenderAsNewer = newerNeighbour != null && newerNeighbour.chatInfoText() == null &&
                         newerNeighbour.isOwn == message.isOwn &&
                         newerNeighbour.timestamp - message.timestamp < GROUP_WINDOW_MS
                     val showDate = olderNeighbour == null ||
@@ -240,19 +355,28 @@ fun TikTokChatScreen(
                             showUnread = showUnread
                         )
                     }
+                    val info = message.chatInfoText()
+                    if (info != null) {
+                        Text(
+                            text = info,
+                            color = TextTertiary,
+                            style = MaterialTheme.typography.bodySmall,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 6.dp)
+                        )
+                        return@itemsIndexed
+                    }
                     MessageBubble(
                         message = message,
+                        previewPath = previewPaths[message],
+                        replyParent = messagesById[message.replyToId],
+                        voicePlayback = voicePlayback,
                         isFirstOfGroup = !sameSenderAsOlder,
                         isLastOfGroup = !sameSenderAsNewer,
                         showSeen = message.id.isNotEmpty() && message.id == lastSeenOwnId,
-                        onOpenMedia = onOpenMedia,
+                        onOpenMedia = { voicePlayback.release(); onOpenMedia(it) },
                         onAction = { target -> actionTarget = target }
                     )
-                }
-                if (pendingText != null) {
-                    item {
-                        PendingBubble(text = pendingText.orEmpty(), isSending = isSending)
-                    }
                 }
                 item {
                     when {
@@ -271,10 +395,7 @@ fun TikTokChatScreen(
                 }
             }
 
-            val hidden = totalCount - seenCount
-            val atBottom by remember {
-                derivedStateOf { listState.firstVisibleItemIndex <= 1 }
-            }
+            val hidden = ordered.count { !it.isOwn && it.timestamp > seenNewestTimestamp }
             if (!atBottom) {
                 Surface(
                     shape = TikTokTokens.DatePillShape,
@@ -285,7 +406,7 @@ fun TikTokChatScreen(
                         .clickable {
                             scope.launch {
                                 listState.animateScrollToItem(0)
-                                seenCount = totalCount
+                                seenNewestTimestamp = ordered.firstOrNull()?.timestamp ?: 0L
                             }
                         }
                 ) {
@@ -301,7 +422,7 @@ fun TikTokChatScreen(
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            text = if (hidden > 0) "$hidden newItems" else "Nach below",
+                            text = if (hidden > 0) "$hidden neue Nachrichten" else "Nach unten",
                             style = MaterialTheme.typography.labelMedium,
                             color = TextPrimary
                         )
@@ -571,7 +692,7 @@ private fun ReplyPreview(message: TikTokMessage, onCancel: () -> Unit) {
                 color = TikTokTokens.AccentRing
             )
             Text(
-                text = message.text.ifEmpty { "Medien" },
+                text = replyTargetLabel(message),
                 style = MaterialTheme.typography.bodySmall,
                 color = TextSecondary,
                 maxLines = 1,
@@ -655,9 +776,29 @@ private fun Composer(
     }
 }
 
+private fun chatMessageKey(message: TikTokMessage): String =
+    message.id.ifEmpty { "${message.convId}:${message.timestamp}:${message.text}" }
+
+internal fun TikTokMessage.chatInfoText(): String? {
+    if (mediaKind.isNotEmpty() || replyToId.isNotEmpty() ||
+        replyToText.isNotEmpty() || replyToQuote.isNotEmpty()
+    ) return null
+    val line = text.trim()
+    val marker = when {
+        line.startsWith("ℹ️ ") -> "ℹ️ "
+        line.startsWith("ℹ ") -> "ℹ "
+        else -> ""
+    }
+    if (marker.isNotEmpty()) return line.removePrefix(marker).trimStart()
+    return line.takeIf { it.startsWith("you liked a video shared by ", ignoreCase = true) }
+}
+
 @Composable
 private fun MessageBubble(
     message: TikTokMessage,
+    previewPath: String?,
+    replyParent: TikTokMessage?,
+    voicePlayback: TikTokVoicePlayback,
     isFirstOfGroup: Boolean,
     isLastOfGroup: Boolean,
     showSeen: Boolean,
@@ -668,6 +809,9 @@ private fun MessageBubble(
     val alignment = if (message.isOwn) Alignment.CenterEnd else Alignment.CenterStart
     val background = if (message.isOwn) TikTokTokens.OwnBubbleColor else TikTokTokens.PeerBubbleColor
     val textColor = if (message.isOwn) TikTokTokens.OwnBubbleText else TikTokTokens.PeerBubbleText
+    val video = message.mediaKind == "video"
+    val action by rememberUpdatedState(onAction)
+    val currentMessage by rememberUpdatedState(message)
     val shape = if (message.isOwn && isFirstOfGroup) {
         TikTokTokens.BubbleShapeOwn
     } else if (!message.isOwn && isFirstOfGroup) {
@@ -695,7 +839,9 @@ private fun MessageBubble(
                         vertical = TikTokTokens.BubblePaddingV
                     )
             ) {
-                if (message.replyToId.isNotEmpty() || message.replyToText.isNotEmpty()) {
+                if (message.replyToId.isNotEmpty() || message.replyToText.isNotEmpty() ||
+                    message.replyToQuote.isNotEmpty()
+                ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -704,29 +850,36 @@ private fun MessageBubble(
                             .background(textColor.copy(alpha = TikTokTokens.REPLY_QUOTE_ALPHA))
                             .padding(horizontal = 8.dp, vertical = 5.dp)
                     ) {
-                        Text(
-                            text = "Antwort",
-                            color = textColor.copy(alpha = 0.7f),
-                            style = MaterialTheme.typography.labelSmall
-                        )
-                        val quote = message.replyToText.ifEmpty { message.replyToQuote }
-                        if (quote.isNotEmpty()) {
+                        if (isVideoReply(message, replyParent)) {
                             Text(
-                                text = quote,
+                                text = REPLY_VIDEO_LABEL,
                                 color = textColor.copy(alpha = 0.9f),
-                                style = MaterialTheme.typography.bodySmall,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
+                                style = MaterialTheme.typography.bodySmall
                             )
+                        } else {
+                            Text(
+                                text = "Antwort",
+                                color = textColor.copy(alpha = 0.7f),
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                            val quote = message.replyToText.ifEmpty { message.replyToQuote }
+                            if (quote.isNotEmpty()) {
+                                Text(
+                                    text = quote,
+                                    color = textColor.copy(alpha = 0.9f),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
                 if (message.mediaKind == "voice") {
-                    if (message.mediaStream.isNotEmpty()) {
+                    if (message.mediaStream.isNotEmpty() || TikTokVoiceStore.existsLocal(context, message.id)) {
                         TikTokVoicePlayer(
-                            streamUrl = message.mediaStream,
-                            messageId = message.id,
-                            durationMs = message.mediaDuration,
+                            message = message,
+                            playback = voicePlayback,
                             tint = textColor,
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -739,35 +892,47 @@ private fun MessageBubble(
                     }
                 } else if (message.mediaUrl.isNotEmpty() || message.mediaKind == "video") {
                     val sticker = message.mediaKind == "sticker"
-                    val video = message.mediaKind == "video"
                     val mediaSize = when {
-                        sticker -> Modifier.heightIn(max = 180.dp)
-                        video -> Modifier.height(200.dp)
-                        else -> Modifier.aspectRatio(0.75f)
+                        sticker -> Modifier.size(144.dp)
+                        video -> Modifier.size(width = 176.dp, height = 220.dp)
+                        else -> Modifier.size(224.dp)
                     }
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth()
                             .then(mediaSize)
                             .clip(RoundedCornerShape(10.dp))
                             .background(Color(0x33000000))
-                            .clickable { onOpenMedia(message) }
-                    ) {
-                        if (message.mediaUrl.isNotEmpty()) {
-                            TikTokMedia(
-                                message = message,
-                                contentScale = if (sticker) androidx.compose.ui.layout.ContentScale.Fit
-                                else androidx.compose.ui.layout.ContentScale.Crop,
-                                failureLabel = message.text.takeIf {
-                                    it == TikTokProto.PLACEHOLDER_STICKER ||
-                                        it == TikTokProto.PLACEHOLDER_PHOTO
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .then(mediaSize)
-                                    .clip(RoundedCornerShape(10.dp))
+                            .then(
+                                if (video && onAction != null) {
+                                    Modifier.pointerInput(message.id) {
+                                        awaitPointerEventScope {
+                                            while (true) {
+                                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                                if (event.type == PointerEventType.Press && event.buttons.isSecondaryPressed) {
+                                                    event.changes.forEach { it.consume() }
+                                                    action?.invoke(currentMessage)
+                                                }
+                                            }
+                                        }
+                                    }.combinedClickable(
+                                        onClick = { onOpenMedia(message) },
+                                        onLongClick = { onAction(message) },
+                                        onLongClickLabel = "Nachrichtenaktionen"
+                                    )
+                                } else Modifier.clickable { onOpenMedia(message) }
                             )
-                        }
+                    ) {
+                        TikTokMedia(
+                            message = message,
+                            scheduled = true,
+                            scheduledPath = previewPath,
+                            contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                            failureLabel = message.text.takeIf {
+                                it == TikTokProto.PLACEHOLDER_STICKER ||
+                                    it == TikTokProto.PLACEHOLDER_PHOTO
+                            },
+                            modifier = Modifier.matchParentSize()
+                        )
                         if (video) {
                             Box(
                                 modifier = Modifier
@@ -788,6 +953,26 @@ private fun MessageBubble(
                     }
                     Spacer(Modifier.height(6.dp))
                 }
+                if (message.mediaComment.isNotEmpty()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(textColor.copy(alpha = TikTokTokens.REPLY_QUOTE_ALPHA))
+                            .padding(horizontal = 8.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            text = "Kommentar",
+                            color = textColor.copy(alpha = 0.7f),
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                        Text(
+                            text = message.mediaComment,
+                            color = textColor.copy(alpha = 0.9f),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
                 val mediaShown = when (message.mediaKind) {
                     "voice" -> message.mediaStream.isNotEmpty()
                     "video" -> message.mediaStream.isNotEmpty() ||
@@ -797,7 +982,8 @@ private fun MessageBubble(
                 }
                 val isPlaceholder = message.text in TikTokProto.MEDIA_PLACEHOLDER_TEXTS ||
                     message.text.startsWith("🎤 Sprache")
-                if (message.text.isNotEmpty() && (!isPlaceholder || !mediaShown)) {
+                if (!video && message.text.isNotEmpty() && message.mediaComment.isEmpty() &&
+                    (!isPlaceholder || !mediaShown)) {
                     Text(
                         text = message.text,
                         color = textColor,

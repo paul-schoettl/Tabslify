@@ -26,6 +26,7 @@ data class TikTokMessage(
     val mediaDuration: Long = 0L,
     val mediaWave: String = "",
     val mediaVid: String = "",
+    val mediaComment: String = "",
     val unknownType: String = "",
     val myReaction: String = "",
     val peerReaction: String = "",
@@ -756,6 +757,7 @@ object TikTokProto {
             mediaKind = raw.mediaKind,
             mediaKey = raw.mediaKey,
             mediaVid = raw.mediaVid,
+            mediaComment = raw.mediaComment,
             reactions = raw.reactions,
             mediaStream = raw.mediaStream,
             mediaDuration = raw.mediaDuration,
@@ -792,6 +794,7 @@ object TikTokProto {
         val mediaDuration: Long = 0L,
         val mediaWave: String = "",
         val mediaVid: String = "",
+        val mediaComment: String = "",
         val unknownType: String = "",
         val reactionUsers: Map<String, List<String>> = emptyMap(),
         val replyToId: String = "",
@@ -816,6 +819,7 @@ object TikTokProto {
         val mediaDuration: Long = 0L,
         val mediaWave: String = "",
         val mediaVid: String = "",
+        val mediaComment: String = "",
         val unknownType: String = "",
         val myReaction: String = "",
         val peerReaction: String = ""
@@ -827,16 +831,17 @@ object TikTokProto {
         if (!convId.contains(':')) return null
         if (isDone(fields)) return null
         val response = responseFromF18(fields)
-        val contentPb = bytesField(fields, 20)
+        val contentPb = payloadField(fields, 20)
         val badge = streakBadgeFrom(bytes)
         val scene = stringField(fields, 21).orEmpty().ifEmpty { badge?.scene.orEmpty() }
         val streak = contentPb?.let { parseStreak(it) } ?: (0 to 0)
         val content = contentField(fields)
         val obj = content?.let { runCatching { JSONObject(it) }.getOrNull() }
-        if (obj == null && streak.first == 0 && scene.isEmpty() && badge == null) return null
-        val medien = medienAusF24(bytesField(fields, 24))
-        val vid = bytesField(fields, 24)?.let { stringField(readFields(it), 1) }.orEmpty()
+        val mediaPayload = payloadField(fields, 24)
+        val medien = medienAusF24(mediaPayload)
+        val vid = mediaPayload?.let { stringField(readFields(it), 1) }.orEmpty()
         val card = contentPb?.let { parseContentPb(it, vid) }
+        if (obj == null && card?.mediaKind != KIND_VIDEO && streak.first == 0 && scene.isEmpty() && badge == null) return null
         val messageType = longField(fields, 12) ?: 0L
         val rohCard = if (scene == "nudge") {
             Classified(nudgeText(obj, contentPb, card))
@@ -849,7 +854,7 @@ object TikTokProto {
                 messageType = messageType
             ) ?: Classified("")
         } else {
-            Classified("")
+            card?.takeIf { it.mediaKind == KIND_VIDEO } ?: Classified("")
         }
         val classified = when {
             rohCard.mediaKind == KIND_VOICE && medien.play.isNotEmpty() -> rohCard.copy(
@@ -858,9 +863,9 @@ object TikTokProto {
                 mediaDuration = if (medien.durationMs > 0L) medien.durationMs else rohCard.mediaDuration
             )
 
-            card?.mediaKind == KIND_VIDEO && medien.play.isNotEmpty() -> rohCard.copy(
+            rohCard.mediaKind == KIND_VIDEO && (medien.cover.isNotEmpty() || medien.play.isNotEmpty()) -> rohCard.copy(
                 mediaUrl = medien.cover.ifEmpty { rohCard.mediaUrl },
-                mediaStream = medien.play,
+                mediaStream = medien.play.ifEmpty { rohCard.mediaStream },
                 mediaDuration = medien.durationMs
             )
 
@@ -897,6 +902,7 @@ object TikTokProto {
             mediaDuration = classified.mediaDuration,
             mediaWave = classified.mediaWave,
             mediaVid = classified.mediaVid,
+            mediaComment = classified.mediaComment,
             unknownType = classified.unknownType,
             reactionUsers = reactionsWithUser,
             replyToId = response.first,
@@ -914,14 +920,46 @@ object TikTokProto {
             ?.let { runCatching { JSONObject(it) }.getOrNull() }
             ?: return Triple(zielId, "", "")
         val quote = obj.optString("refmsg_template_quote")
-        val content = obj.optString("refmsg_content")
-        val text = quote.ifEmpty {
-            content.takeIf { it.startsWith("{") }
+        val contentValue = obj.opt("refmsg_content") ?: obj.opt("content")
+        val inner = when (contentValue) {
+            is JSONObject -> contentValue
+            is String -> contentValue.takeIf { it.startsWith("{") }
                 ?.let { runCatching { JSONObject(it) }.getOrNull() }
-                ?.optString("text")
-                .orEmpty()
+            else -> null
         }
-        return Triple(zielId, cleanText(text), quote)
+        val itemId = inner?.let { jsonText(it, "itemId").ifEmpty { jsonText(it, "item_id") } }.orEmpty().trim()
+        val awemeId = inner?.let { jsonText(it, "aweme_id") }.orEmpty().trim()
+        val referenceId = inner?.let {
+            jsonText(it, "reference_video_id").ifEmpty { jsonText(it, "reference_video_aweme_id") }
+        }.orEmpty().trim()
+        val typed = inner?.optString("aweType").orEmpty().trim()
+            .ifEmpty { inner?.optString("reference_video_aweme_type").orEmpty().trim() }
+            .ifEmpty { longField(entry, 3)?.toString().orEmpty() }
+        val innerText = inner?.optString("text").orEmpty()
+        val title = inner?.let {
+            jsonText(it, "content_title").ifEmpty { jsonText(it, "content_name") }
+        }.orEmpty()
+        val mediaQuote = when {
+            itemId.isNotEmpty() || awemeId.isNotEmpty() || referenceId.isNotEmpty() -> {
+                val photo = typed == "810"
+                val kind = if (photo) "🖼️ TikTok-Foto" else "🎬 TikTok-Video"
+                val label = if (title.isNotEmpty()) "$kind — ${cleanText(title)}" else kind
+                val fallback = if (photo) "[Foto]" else "[Video]"
+                Triple(label, fallback, !photo)
+            }
+            else -> null
+        }
+        val typedToken = mapOf(
+            "800" to "[Video]", "810" to "[Foto]", "1802" to "[Foto]",
+            "1805" to "[Sticker]", "1813" to "[Sprachnachricht]"
+        )[typed].orEmpty()
+        val extracted = mediaQuote?.first.orEmpty().ifEmpty { cleanText(innerText) }
+        if (typed == "800" || mediaQuote?.third == true || isVideoQuoteText(extracted) || isVideoQuoteText(quote)) {
+            return Triple(zielId, "[Video]", "[Video]")
+        }
+        val text = quote.ifEmpty { extracted.ifEmpty { typedToken } }
+        val storedQuote = quote.ifEmpty { typedToken.ifEmpty { if (mediaQuote != null) mediaQuote.second else text } }
+        return Triple(zielId, cleanText(text), storedQuote)
     }
 
     private fun describeFields(bytes: ByteArray): String =
@@ -977,7 +1015,14 @@ object TikTokProto {
             val fallback = sticker.firstOrNull { it.number == 4 && it.value is ByteArray }
                 ?.value?.let { deepUrl(it as ByteArray) }.orEmpty()
             val url = animated.ifEmpty { fallback }
-            if (url.isNotEmpty()) return Classified(PLACEHOLDER_STICKER, url, KIND_STICKER)
+            if (url.isNotEmpty()) {
+                return Classified(
+                    PLACEHOLDER_STICKER,
+                    url,
+                    KIND_STICKER,
+                    mediaStream = fallback.takeIf { it.isNotEmpty() && it != url }.orEmpty()
+                )
+            }
         }
         val picture = bytesField(fields, 4)?.let { readFields(it) }
         if (picture != null) {
@@ -993,22 +1038,23 @@ object TikTokProto {
                 return Classified(PLACEHOLDER_PHOTO, url, KIND_PHOTO, key)
             }
         }
-        val video = bytesField(fields, 5)
+        val video = payloadField(fields, 5)
         if (video != null) {
-            val valUrls = alleUrls(bytes)
-            val stream = valUrls.firstOrNull { it.contains("/kmoat/") }
-                ?: valUrls.firstOrNull { it.contains("/video/fplay/") }.orEmpty()
+            val valUrls = alleUrls(video)
+            val stream = valUrls.firstOrNull {
+                it.contains("/kmoat/") || it.contains("/video/fplay/") ||
+                    it.substringBefore('?').endsWith(".mp4", ignoreCase = true)
+            }.orEmpty()
             val cover = valUrls.firstOrNull { it != stream && it.contains("image") }
-                ?: valUrls.firstOrNull { it != stream }
-                ?: stream
-            val duration = 0L
-            if (cover.isNotEmpty() || stream.isNotEmpty()) {
+                ?: valUrls.firstOrNull { it != stream }.orEmpty()
+            val videoId = vid.takeIf { it.isNotEmpty() && it.all { char -> char in '0'..'9' } }.orEmpty()
+            if (cover.isNotEmpty() || stream.isNotEmpty() || videoId.isNotEmpty()) {
                 return Classified(
                     text = PLACEHOLDER_VIDEO,
-                    mediaUrl = cover.ifEmpty { stream },
+                    mediaUrl = cover,
                     mediaKind = KIND_VIDEO,
                     mediaStream = stream,
-                    mediaDuration = duration
+                    mediaVid = videoId
                 )
             }
         }
@@ -1411,6 +1457,9 @@ object TikTokProto {
     private fun longVon(fields: List<Field>, number: Int): Long? =
         fields.firstOrNull { it.number == number && it.value is Long }?.value as? Long
 
+    private fun payloadField(fields: List<Field>, number: Int): ByteArray? =
+        bytesField(fields, number) ?: stringField(fields, number)?.toByteArray(Charsets.UTF_8)
+
     private fun bytesField(fields: List<Field>, number: Int): ByteArray? =
         fields.firstOrNull { it.number == number && it.value is ByteArray }?.value as? ByteArray
 
@@ -1441,7 +1490,11 @@ object TikTokProto {
     private fun alleUrls(bytes: ByteArray, depthLevel: Int = 8, acc: MutableList<String> = mutableListOf()): List<String> {
         if (depthLevel <= 0 || bytes.isEmpty()) return acc
         for ((_, value1) in readFields(bytes)) {
-            val value = value1 as? ByteArray ?: continue
+            val value = when (value1) {
+                is ByteArray -> value1
+                is String -> value1.toByteArray(Charsets.UTF_8)
+                else -> continue
+            }
             if (value.isEmpty()) continue
             val text = runCatching { String(value, Charsets.UTF_8) }.getOrNull()
             if (text != null && text.contains("http")) {
@@ -1505,21 +1558,33 @@ object TikTokProto {
         messageType: Long
     ): Classified? {
         if (obj.has("refmsg_type") && !obj.has("text") && card == null) return null
-        val itemId = obj.optString("itemId")
-        if (itemId.isNotEmpty()) {
+        val itemId = jsonText(obj, "itemId").ifEmpty { jsonText(obj, "item_id") }.trim()
+        val awemeId = jsonText(obj, "aweme_id").trim()
+        val commentValue = jsonText(obj, "comment")
+        val commentCard = awemeId.isNotEmpty() && (
+            obj.has("comment_id") || obj.has("comment_media_type") || commentValue.isNotEmpty()
+        )
+        val cardVideoId = itemId.ifEmpty { if (commentCard) awemeId else "" }
+        if (cardVideoId.isNotEmpty()) {
             val cover = firstUrl(obj.optJSONObject("cover_url"))
                 .ifEmpty { firstUrl(obj.optJSONObject("reference_video_cover_url")) }
-            val title = obj.optString("content_title").ifEmpty { obj.optString("content_name") }
+            val comment = if (commentCard) cleanText(commentValue).trim() else ""
+            val title = jsonText(obj, "content_title")
+                .ifEmpty { jsonText(obj, "content_name") }
+                .ifEmpty { comment }
             val isPhoto = obj.optInt("aweType", 0) == 810
             val kind = if (isPhoto) "🖼️ TikTok-Foto" else "🎬 TikTok-Video"
             val label = if (title.isNotEmpty()) "$kind — $title" else kind
             return if (isPhoto) {
                 Classified(label, cover, KIND_PHOTO)
             } else {
-                Classified(label, cover, KIND_VIDEO, mediaVid = itemId)
+                Classified(label, cover, KIND_VIDEO, mediaVid = cardVideoId, mediaComment = comment)
             }
         }
-        if (obj.has("reference_video") || obj.has("reference_video_id")) {
+        val referenceVideo = obj.opt("reference_video")
+        val hasReferenceVideo = referenceVideo != null && referenceVideo != JSONObject.NULL &&
+            referenceVideo.toString().isNotEmpty()
+        if (hasReferenceVideo || jsonText(obj, "reference_video_id").isNotEmpty()) {
             val commentImages = obj.optJSONArray("comment_image_list")
             val firstCommentImage = commentImages?.optJSONObject(0)
             if (firstCommentImage != null) {
@@ -1531,7 +1596,10 @@ object TikTokProto {
             }
             val cover = firstUrl(obj.optJSONObject("reference_video_cover_url"))
             val caption = obj.optString("text")
-            val label = if (caption.isNotEmpty()) "🎬 Video — ${cleanText(caption)}" else "🎬 Video"
+            val isPhoto = obj.optInt("aweType", 0) == 810 ||
+                obj.optInt("reference_video_aweme_type", 0) == 810
+            val kind = if (isPhoto) "🖼️ TikTok-Foto" else "🎬 Video"
+            val label = if (caption.isNotEmpty()) "$kind — ${cleanText(caption)}" else kind
             val videoId = firstNonEmpty(
                 obj,
                 "reference_video_id",
@@ -1539,7 +1607,11 @@ object TikTokProto {
                 "itemId",
                 "item_id"
             )
-            return Classified(label, cover, KIND_VIDEO, mediaVid = videoId)
+            return if (isPhoto) {
+                Classified(label, cover, KIND_PHOTO)
+            } else {
+                Classified(label, cover, KIND_VIDEO, mediaVid = videoId)
+            }
         }
         if (card != null) return card
         val rawText = obj.optString("text")
@@ -1610,6 +1682,11 @@ object TikTokProto {
     private fun firstUrl(container: JSONObject?): String {
         val list = container?.optJSONArray("url_list") ?: return ""
         return if (list.length() > 0) list.optString(0) else ""
+    }
+
+    private fun jsonText(obj: JSONObject, key: String): String {
+        val value = obj.opt(key)
+        return if (value == null || value == JSONObject.NULL) "" else value.toString()
     }
 
     private fun firstNonEmpty(obj: JSONObject, vararg keys: String): String {

@@ -4,12 +4,15 @@ import android.content.Context
 import com.tabslify.core.logging.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
@@ -21,9 +24,44 @@ object TikTokImageStore {
     private const val ORDNER = "tiktok_bilder"
     private const val ENDUNG = ".img"
     private const val TEIL_ENDUNG = ".teil"
-    private const val MAX_DATEIEN = 120
+    private const val MAX_DATEIEN = 300
 
     private val locks = ConcurrentHashMap<String, Mutex>()
+    private val downloadSlots = Semaphore(2)
+
+    fun keyFor(message: TikTokMessage): String {
+        val id = message.id.replace(Regex("[^A-Za-z0-9_-]"), "_").take(100)
+        return when {
+            message.mediaKind == "sticker" && message.mediaUrl.isNotEmpty() -> {
+                val path = runCatching { java.net.URI(message.mediaUrl).rawPath }
+                    .getOrNull()?.takeIf { it.isNotEmpty() && it != "/" }
+                stickerKey(path ?: message.mediaUrl.substringBefore('?'))
+            }
+            message.mediaKind == "video" && message.mediaVid.isNotEmpty() -> {
+                "cover-" + message.mediaVid.replace(Regex("[^A-Za-z0-9_-]"), "_")
+            }
+            message.mediaKind == "video" -> "video-cover-$id"
+            message.mediaKind == "photo" -> "photo-$id"
+            else -> "img-$id"
+        }
+    }
+
+    private fun stickerKey(source: String): String {
+        val hash = MessageDigest.getInstance("SHA-256")
+            .digest(source.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+            .take(32)
+        return "sticker-$hash"
+    }
+
+    suspend fun loadPreview(context: Context, message: TikTokMessage): String {
+        val key = keyFor(message)
+        val sticker = message.mediaKind == "sticker"
+        val legacyKey = if (sticker) stickerKey(message.mediaUrl.substringBefore('?')) else ""
+        val cached = load(context, key, message.mediaUrl, message.mediaKey, message.convId, legacyKey)
+        if (cached.isNotEmpty() || !sticker || message.mediaStream == message.mediaUrl) return cached
+        return load(context, key, message.mediaStream, message.mediaKey, message.convId)
+    }
 
     fun folder(context: Context): File =
         File(context.cacheDir, ORDNER).apply { if (!exists()) mkdirs() }
@@ -45,15 +83,27 @@ object TikTokImageStore {
         messageId: String,
         url: String,
         keyHex: String,
-        convId: String = ""
+        convId: String = "",
+        legacyKey: String = ""
     ): String = withContext(Dispatchers.IO) {
-        if (messageId.isEmpty() || url.isEmpty()) return@withContext ""
+        if (messageId.isEmpty()) return@withContext ""
         val app = context.applicationContext
         locks.computeIfAbsent(messageId) { Mutex() }.withLock {
             if (existsLocal(app, messageId)) return@withLock file(app, messageId).absolutePath
             val target = file(app, messageId)
             val part = File(target.parentFile, target.name + TEIL_ENDUNG)
-            val raw = fetch(app, url)
+            val legacy = legacyKey.takeIf { it.isNotEmpty() && it != messageId }
+                ?.let { file(app, it) }?.takeIf { it.isFile && it.length() > 0L }
+            if (legacy != null) {
+                val copied = runCatching {
+                    legacy.copyTo(part, overwrite = true)
+                    part.renameTo(target)
+                }.getOrDefault(false)
+                if (copied) return@withLock target.absolutePath
+                deleteBestEffort(part, "Bild-Teildatei nicht löschbar")
+            }
+            if (url.isEmpty()) return@withLock ""
+            val raw = downloadSlots.withPermit { fetch(app, url) }
             if (raw == null) {
                 if (convId.isNotEmpty()) {
                     Log.i(TAG, "Bild $messageId nicht ladbar, hole frische URL")
@@ -94,7 +144,10 @@ object TikTokImageStore {
         var cookie = TikTokCookieRepository.cachedCookie(context)
         var bytes = fetchWith(url, cookie)
         if (bytes == null && cookie.isNotEmpty()) {
-            val fresh = runCatching { TikTokCookieRepository.refresh(context) }.getOrNull()
+            val fresh = runCatching { TikTokCookieRepository.refresh(context) }.getOrElse { error ->
+                if (error is CancellationException) throw error
+                null
+            }
             if (fresh != null && fresh.cookie != cookie) {
                 cookie = fresh.cookie
                 bytes = fetchWith(url, cookie)

@@ -20,6 +20,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Duration.Companion.milliseconds
 
 data class TikTokFeedVideo(
@@ -137,6 +138,11 @@ object TikTokFeedApi {
 
     private var lastCall = 0L
     private val lock = kotlinx.coroutines.sync.Mutex()
+    private val videoCache = ConcurrentHashMap<String, VideoResolution>()
+    private val videoLocks = ConcurrentHashMap<String, kotlinx.coroutines.sync.Mutex>()
+    private data class VideoResolution(val video: TikTokFeedVideo, val expiresAt: Long)
+    private const val VIDEO_CACHE_FALLBACK_MS = 600_000L
+    private const val VIDEO_CACHE_MAX_MS = 6L * 3_600_000L
 
     suspend fun feed(
         context: Context,
@@ -149,13 +155,39 @@ object TikTokFeedApi {
         parseFeed(response)
     }
 
-    suspend fun videoById(context: Context, videoId: String): TikTokFeedVideo? =
+    suspend fun videoById(
+        context: Context,
+        videoId: String,
+        forceRefresh: Boolean = false
+    ): TikTokFeedVideo? =
         withContext(Dispatchers.IO) {
             if (videoId.isEmpty()) return@withContext null
-            val app = context.applicationContext
-            val params = deviceParams(app, 0, 0L)
-            val response = fetch(app, "$HOST$PFAD_FEED", params, "", "aweme_id=$videoId")
-            parseFeed(response).firstOrNull { it.videoId == videoId }
+            val firstNow = System.currentTimeMillis()
+            val cached = videoCache[videoId]
+            if (!forceRefresh && cached != null && firstNow < cached.expiresAt) return@withContext cached.video
+            val videoLock = videoLocks.getOrPut(videoId) { kotlinx.coroutines.sync.Mutex() }
+            videoLock.withLock {
+                val now = System.currentTimeMillis()
+                val current = videoCache[videoId]
+                if (!forceRefresh && current != null && now < current.expiresAt) {
+                    return@withLock current.video
+                }
+                videoCache.remove(videoId)
+                val app = context.applicationContext
+                val params = deviceParams(app, 0, 0L)
+                val response = fetch(app, "$HOST$PFAD_FEED", params, "", "aweme_id=$videoId")
+                val found = parseFeed(response).firstOrNull { it.videoId == videoId } ?: return@withLock null
+                val valid = usableVideoUrls(found.urls, now)
+                if (valid.isEmpty()) return@withLock null
+                val adjusted = found.copy(urls = valid)
+                val expiry = videoUrlExpiry(valid.first())
+                val ttl = if (expiry != null) expiry - now - 10_000L else VIDEO_CACHE_FALLBACK_MS
+                if (ttl > 0L) {
+                    if (videoCache.size > 120) videoCache.clear()
+                    videoCache[videoId] = VideoResolution(adjusted, now + ttl.coerceAtMost(VIDEO_CACHE_MAX_MS))
+                }
+                adjusted
+            }
         }
 
     suspend fun loadFeedPage(
@@ -291,16 +323,30 @@ object TikTokFeedApi {
                 if (id.isEmpty()) continue
                 val author = entry.optJSONObject("author")
                 val varianten = mutableListOf<String>()
+                video.optJSONObject("play_addr_h264")?.optJSONArray("url_list")?.let { addresses ->
+                    for (j in 0 until addresses.length()) {
+                        addresses.optString(j).takeIf { it.isNotEmpty() }?.let(varianten::add)
+                    }
+                }
                 val bitraten = video.optJSONArray("bit_rate")
                 if (bitraten != null) {
                     val sortiert = (0 until bitraten.length())
                         .mapNotNull { bitraten.optJSONObject(it) }
-                        .sortedByDescending { it.optInt("bit_rate", 0) }
+                        .sortedBy { it.optInt("bit_rate", 0) }
                     for (eintragBitrate in sortiert) {
+                        val codec = listOf("gear_name", "codec_type", "quality_type")
+                            .joinToString(" ") { eintragBitrate.optString(it) }.lowercase()
+                        if (eintragBitrate.optBoolean("is_h265") ||
+                            eintragBitrate.optBoolean("is_bytevc1") ||
+                            listOf("h265", "hevc", "bytevc", "av1", "h266").any { it in codec }
+                        ) continue
                         val address = eintragBitrate.optJSONObject("play_addr")
                             ?.optJSONArray("url_list")
-                        val value = address?.optString(0).orEmpty()
-                        if (value.isNotEmpty()) varianten.add(value)
+                        if (address != null) {
+                            for (j in 0 until address.length()) {
+                                address.optString(j).takeIf { it.isNotEmpty() }?.let(varianten::add)
+                            }
+                        }
                     }
                 }
                 val play = video.optJSONObject("play_addr")?.optJSONArray("url_list")?.optString(0).orEmpty()

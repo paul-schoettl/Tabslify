@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.tabslify.tabs.tiktok.TikTokAvatarStore
+import kotlinx.coroutines.delay
 import java.io.File
 
 @Composable
@@ -44,8 +45,14 @@ fun TikTokAvatar(
     var path by remember(uid, url) { mutableStateOf(TikTokAvatarStore.path(context, uid)) }
     LaunchedEffect(uid, url) {
         if (path.isNotEmpty() || url.isEmpty()) return@LaunchedEffect
-        val loaded = TikTokAvatarStore.load(context, uid, url)
-        if (loaded.isNotEmpty()) path = loaded
+        repeat(2) { attempt ->
+            if (attempt > 0) delay(30_000L)
+            val loaded = TikTokAvatarStore.load(context, uid, url)
+            if (loaded.isNotEmpty()) {
+                path = loaded
+                return@LaunchedEffect
+            }
+        }
     }
     val base = Modifier
         .size(size)

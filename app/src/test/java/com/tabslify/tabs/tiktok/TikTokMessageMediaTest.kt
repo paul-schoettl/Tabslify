@@ -38,6 +38,24 @@ class TikTokMessageMediaTest {
     }
 
     @Test
+    fun sharedCommentCardBecomesPlayableVideoWithComment() {
+        val json = """
+            {"aweme_id":"7312345678901234567","comment":"Geteilter Kommentar",
+             "comment_id":"123","comment_media_type":0,
+             "cover_url":{"url_list":["https://p16-sign.tiktokcdn.com/cover.jpeg"]},
+             "reference_video":null}
+        """.trimIndent()
+
+        val message = singleMessage(json)
+
+        assertEquals("video", message.mediaKind)
+        assertEquals("7312345678901234567", message.mediaVid)
+        assertEquals("https://p16-sign.tiktokcdn.com/cover.jpeg", message.mediaUrl)
+        assertEquals("Geteilter Kommentar", message.mediaComment)
+        assertEquals("🎬 TikTok-Video — Geteilter Kommentar", message.text)
+    }
+
+    @Test
     fun undecoratedVideoPostCardIsAVideoWithAwemeId() {
         val json = """
             {"itemId":"7312345678901234567","aweType":800,
@@ -50,12 +68,75 @@ class TikTokMessageMediaTest {
         assertEquals("7312345678901234567", message.mediaVid)
     }
 
-    private fun singleMessage(contentJson: String): TikTokMessage {
+    @Test
+    fun referenceVideoPhotoCardStaysAPhoto() {
+        val json = """
+            {"reference_video_id":"7312345678901234567",
+             "reference_video_aweme_type":810,
+             "reference_video_cover_url":{"url_list":["https://p16-sign.tiktokcdn.com/photo.jpeg"]},
+             "text":"Bildunterschrift"}
+        """.trimIndent()
+
+        val message = singleMessage(json)
+
+        assertEquals("photo", message.mediaKind)
+        assertEquals("https://p16-sign.tiktokcdn.com/photo.jpeg", message.mediaUrl)
+    }
+
+    @Test
+    fun videoReplyWithoutTemplateQuoteKeepsVideoMarker() {
+        val reference = """{"refmsg_template_quote":"","refmsg_content":{"itemId":"7312345678901234567","aweType":"800"}}"""
+        val message = singleMessage(
+            """{"aweType":703,"text":"Antwort"}""",
+            varintField(1, 123L) + bytesField(2, reference.toByteArray())
+        )
+
+        assertEquals("123", message.replyToId)
+        assertEquals("[Video]", message.replyToText)
+        assertEquals("[Video]", message.replyToQuote)
+    }
+
+    @Test
+    fun videoReplyFromTemplateQuoteBecomesVideoQuote() {
+        val reference = """{"refmsg_template_quote":"[Video] Strand #urlaub"}"""
+        val message = singleMessage(
+            """{"aweType":703,"text":"Antwort"}""",
+            varintField(1, 321L) + bytesField(2, reference.toByteArray())
+        )
+
+        assertEquals("321", message.replyToId)
+        assertEquals("[Video]", message.replyToText)
+        assertEquals("[Video]", message.replyToQuote)
+    }
+
+    @Test
+    fun protobufVideoKeepsItsIdAndDoesNotUseTheStreamAsCover() {
+        val videoId = "7312345678901234567"
+        val stream = "https://cdn.example/clip.mp4?expires=2000000000"
+        val message = singleMessage(
+            "{}",
+            mediaFields = bytesField(20, bytesField(5, stringField(1, stream))) +
+                bytesField(24, stringField(1, videoId))
+        )
+
+        assertEquals("video", message.mediaKind)
+        assertEquals(videoId, message.mediaVid)
+        assertEquals(stream, message.mediaStream)
+        assertTrue(message.mediaUrl.isEmpty())
+    }
+
+    private fun singleMessage(
+        contentJson: String,
+        replyField: ByteArray = ByteArray(0),
+        mediaFields: ByteArray = ByteArray(0)
+    ): TikTokMessage {
         val message = stringField(1, CONVERSATION) +
             varintField(3, 1L) +
             varintField(7, 200L) +
             varintField(10, 1_000L) +
-            bytesField(8, contentJson.toByteArray())
+            bytesField(8, contentJson.toByteArray()) +
+            (if (replyField.isEmpty()) ByteArray(0) else bytesField(18, replyField)) +
+            mediaFields
         val frame = bytesField(6, bytesField(203, bytesField(1, message)))
         return TikTokProto.parse(frame).messages.single()
     }

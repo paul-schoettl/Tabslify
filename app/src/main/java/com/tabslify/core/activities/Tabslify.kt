@@ -37,6 +37,7 @@ import com.tabslify.quicksettingsfunctions.BatteryFeature
 import com.tabslify.quicksettingsfunctions.stopBatteryWorker
 import com.tabslify.tabs.ainotify.AI_NOTIFY_TOPIC
 import com.tabslify.tabs.tiktok.TIKTOK_PUSH_TOPIC
+import com.tabslify.tabs.tiktok.tiktokPushAllowed
 import com.tabslify.widget.CommandCodeUsageWidget
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.postgrest.from
@@ -123,10 +124,15 @@ class Tabslify : Application() {
             )
         }
 
+        if (tiktokPushAllowed()) {
+            FirebaseMessaging.getInstance().subscribeToTopic(TIKTOK_PUSH_TOPIC)
+        } else {
+            FirebaseMessaging.getInstance().unsubscribeFromTopic(TIKTOK_PUSH_TOPIC)
+        }
+
         if (prvt()) {
             FirebaseMessaging.getInstance().subscribeToTopic(AI_NOTIFY_TOPIC)
             FirebaseMessaging.getInstance().subscribeToTopic("emails")
-            FirebaseMessaging.getInstance().subscribeToTopic(TIKTOK_PUSH_TOPIC)
             if (isFeatureEnabled(this, FeatureToggle.CLOUD_BACKUP)) {
                 serviceScope.launch {
                     client.auth.awaitInitialization()

@@ -16,8 +16,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -37,6 +37,7 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,6 +61,7 @@ import com.tabslify.tabs.tiktok.ui.TikTokStreakChip
 import com.tabslify.tabs.tiktok.ui.TikTokTokens
 import com.tabslify.tabs.tiktok.ui.TikTokTopBar
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
@@ -81,6 +83,11 @@ fun TikTokInboxScreen(
     isLoading: Boolean,
     error: String?,
     selfUid: String,
+    listState: LazyListState,
+    query: String,
+    onQueryChange: (String) -> Unit,
+    filter: InboxFilter,
+    onFilterChange: (InboxFilter) -> Unit,
     onRefresh: () -> Unit,
     onOpenFeed: () -> Unit,
     onOpenLibrary: () -> Unit,
@@ -89,19 +96,24 @@ fun TikTokInboxScreen(
     onOpenProfile: (TikTokConversation) -> Unit,
     onOpen: (TikTokConversation) -> Unit
 ) {
-    var query by remember { mutableStateOf("") }
-    var filter by remember { mutableStateOf(InboxFilter.ALL) }
     var actionTarget by remember { mutableStateOf<TikTokConversation?>(null) }
-    val listState = rememberLazyListState()
     val context = LocalContext.current
-
-    val filtered = remember(feed.conversations, query, filter) {
+    val latestByConv = remember(feed.messages) {
+        feed.messages.groupBy { it.convId }.mapValues { (_, list) -> list.maxByOrNull { it.timestamp } }
+    }
+    val filtered = remember(feed.conversations, feed.peerReadIndex, latestByConv, query, filter) {
         val term = query.trim().lowercase()
         feed.conversations.filter { conversation ->
+            val preview = previewOf(
+                conversation,
+                latestByConv[conversation.convId],
+                feed.peerReadIndex[conversation.convId] ?: 0L
+            )
             val matchesTerm = term.isEmpty() ||
                 conversation.name.lowercase().contains(term) ||
                 conversation.handle.lowercase().contains(term) ||
-                conversation.lastMessage.lowercase().contains(term)
+                conversation.lastMessage.lowercase().contains(term) ||
+                preview.lowercase().contains(term)
             val matchesFilter = when (filter) {
                 InboxFilter.ALL -> true
                 InboxFilter.UNREAD -> conversation.unread > 0
@@ -111,8 +123,14 @@ fun TikTokInboxScreen(
         }
     }
 
-    val entries = remember(filtered) { buildInboxEntries(filtered) }
+    val now = System.currentTimeMillis()
+    val entries = remember(filtered, now / 60_000L) { buildInboxEntries(filtered, now) }
     val unreadChats = feed.conversations.count { it.unread > 0 }
+    LaunchedEffect(query, filter) {
+        if (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0) {
+            listState.scrollToItem(0)
+        }
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         TikTokTopBar(
@@ -144,7 +162,7 @@ fun TikTokInboxScreen(
         ) {
             TextField(
                 value = query,
-                onValueChange = { query = it },
+                onValueChange = onQueryChange,
                 placeholder = { Text("Suchen", style = MaterialTheme.typography.bodySmall) },
                 singleLine = true,
                 leadingIcon = {
@@ -163,7 +181,7 @@ fun TikTokInboxScreen(
                             tint = TextTertiary,
                             modifier = Modifier
                                 .size(18.dp)
-                                .clickable { query = "" }
+                                .clickable { onQueryChange("") }
                         )
                     }
                 },
@@ -211,7 +229,7 @@ fun TikTokInboxScreen(
                 TikTokPill(
                     label = option.label,
                     selected = filter == option,
-                    onClick = { filter = option }
+                    onClick = { onFilterChange(option) }
                 )
             }
         }
@@ -286,6 +304,11 @@ fun TikTokInboxScreen(
                         is InboxEntry.Header -> SectionHeader(entry.label)
                         is InboxEntry.Row -> InboxRow(
                             conversation = entry.conversation,
+                            preview = previewOf(
+                                entry.conversation,
+                                latestByConv[entry.conversation.convId],
+                                feed.peerReadIndex[entry.conversation.convId] ?: 0L
+                            ),
                             onOpen = { onOpen(entry.conversation) },
                             onOpenProfile = { onOpenProfile(entry.conversation) },
                             onLongPress = { actionTarget = entry.conversation }
@@ -371,6 +394,7 @@ private fun SectionHeader(label: String) {
 @Composable
 private fun InboxRow(
     conversation: TikTokConversation,
+    preview: String,
     onOpen: () -> Unit,
     onOpenProfile: () -> Unit,
     onLongPress: () -> Unit
@@ -419,7 +443,7 @@ private fun InboxRow(
             Spacer(Modifier.height(2.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = previewOf(conversation),
+                    text = preview,
                     style = MaterialTheme.typography.bodySmall,
                     color = if (hasUnread) TextPrimary else TextSecondary,
                     maxLines = 1,
@@ -473,17 +497,30 @@ private fun Centered(content: @Composable () -> Unit) {
     ) { content() }
 }
 
-private fun buildInboxEntries(conversations: List<TikTokConversation>): List<InboxEntry> {
+private fun buildInboxEntries(
+    conversations: List<TikTokConversation>,
+    now: Long = System.currentTimeMillis()
+): List<InboxEntry> {
     if (conversations.isEmpty()) return emptyList()
-    val now = System.currentTimeMillis()
-    val startOfToday = now - (now % 86_400_000L)
+    val calendar = Calendar.getInstance().apply {
+        timeInMillis = now
+        set(Calendar.HOUR_OF_DAY, 0)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+    }
+    val startOfToday = calendar.timeInMillis
+    calendar.add(Calendar.DAY_OF_YEAR, -1)
+    val startOfYesterday = calendar.timeInMillis
+    calendar.add(Calendar.DAY_OF_YEAR, -6)
+    val startOfWeek = calendar.timeInMillis
     val buckets = linkedMapOf<String, MutableList<TikTokConversation>>()
     for (conversation in conversations) {
         val ts = conversation.lastTimestamp
         val label = when {
             ts >= startOfToday -> "Heute"
-            ts >= startOfToday - 86_400_000L -> "Gestern"
-            ts >= startOfToday - 7L * 86_400_000L -> "Diese Woche"
+            ts >= startOfYesterday -> "Gestern"
+            ts >= startOfWeek -> "Diese Woche"
             else -> "Älter"
         }
         buckets.getOrPut(label) { mutableListOf() }.add(conversation)
@@ -495,32 +532,6 @@ private fun buildInboxEntries(conversations: List<TikTokConversation>): List<Inb
         group.forEach { out.add(InboxEntry.Row(it)) }
     }
     return out
-}
-
-fun previewOf(conversation: TikTokConversation): String {
-    val raw = conversation.lastMessage.replace('\n', ' ').trim()
-    val sharedPost = raw.startsWith("🎬 TikTok-Video") || raw.startsWith("🖼️ TikTok-Foto")
-    val ownMedia = conversation.lastKind == "video" ||
-        conversation.lastKind == "photo" || conversation.lastKind == "sticker"
-    val peerShared = !conversation.lastIsOwn && (sharedPost || ownMedia)
-    val ownLabel = when (raw) {
-        TikTokProto.PLACEHOLDER_STICKER -> "Sticker"
-        else -> raw
-    }
-    return when {
-        conversation.lastIsOwn -> "Du: $ownLabel".take(140)
-        peerShared -> {
-            val what = when {
-                conversation.lastKind == "sticker" -> "einen Sticker"
-                raw.startsWith("🖼️ TikTok-Foto") -> "ein TikTok-Foto"
-                conversation.lastKind == "photo" && !raw.startsWith("🎬") -> "ein Foto"
-                else -> "ein Video"
-            }
-            "hat $what geteilt"
-        }
-        raw.isEmpty() -> "Neue Nachricht"
-        else -> raw.take(140)
-    }
 }
 
 fun relativeTime(timestamp: Long): String {

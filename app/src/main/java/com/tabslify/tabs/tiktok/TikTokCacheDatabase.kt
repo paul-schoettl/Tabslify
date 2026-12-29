@@ -10,7 +10,7 @@ import java.io.File
 
 @Database(
     entities = [CachedConversation::class, CachedMessage::class],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 abstract class TikTokCacheDatabase : RoomDatabase() {

@@ -28,7 +28,7 @@ interface TikTokMessageDao {
     @Query("SELECT * FROM tiktok_cached_messages WHERE convId = :convId ORDER BY timestamp ASC")
     suspend fun forConversation(convId: String): List<CachedMessage>
 
-    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(rows: List<CachedMessage>)
 
     @Query("DELETE FROM tiktok_cached_messages WHERE timestamp < :cutoff")
