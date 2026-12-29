@@ -16,7 +16,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -81,7 +81,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -89,7 +93,10 @@ import androidx.compose.ui.graphics.Color.Companion.Black
 import androidx.compose.ui.graphics.Color.Companion.Transparent
 import androidx.compose.ui.graphics.Color.Companion.White
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -396,36 +403,65 @@ fun AITabContent(
     var inputBarHeightDp by remember { mutableStateOf(0.dp) }
 
     val msgCoords = remember { HashMap<String, LayoutCoordinates>() }
-    var bubbleTopRoot by remember { mutableFloatStateOf(0f) }
-    var bubbleBottomRoot by remember { mutableFloatStateOf(0f) }
+    var menuPressRootY by remember { mutableFloatStateOf(0f) }
+    var menuBubbleLeftRoot by remember { mutableFloatStateOf(0f) }
+    var menuBubbleTopRoot by remember { mutableFloatStateOf(0f) }
+    var menuBubbleRightRoot by remember { mutableFloatStateOf(0f) }
+    var menuBubbleBottomRoot by remember { mutableFloatStateOf(0f) }
+    var overlayLeftRoot by remember { mutableFloatStateOf(0f) }
     var overlayTopRoot by remember { mutableFloatStateOf(0f) }
     var overlayHeightPx by remember { mutableIntStateOf(0) }
 
-    val selectedMessage = vm.selectedMsg?.let { vm.history.getOrNull(it) }
-    val canModifyMessages = !vm.isLoading && !vm.isEditMode
-    val menuActionCount = 1 +
-            (if (selectedMessage?.own == true && canModifyMessages) 1 else 0) +
-            (if (selectedMessage?.own == false && vm.selectedMsg == vm.history.lastIndex && canModifyMessages) 1 else 0) +
-            (if (selectedMessage != null && canModifyMessages) 1 else 0)
-    val menuHeightDp = when {
-        menuActionCount >= 3 -> 210.dp
-        menuActionCount == 2 -> 150.dp
-        else -> 90.dp
-    }
-    val menuHeightPx = with(density) { menuHeightDp.roundToPx() }
+    var menuHeightPx by remember { mutableIntStateOf(0) }
+    var menuMessage by remember { mutableStateOf<ChatMessage?>(null) }
+    var menuIndex by remember { mutableIntStateOf(-1) }
+    var menuCanModify by remember { mutableStateOf(false) }
+    var menuIsLast by remember { mutableStateOf(false) }
     val gapPx = with(density) { 6.dp.roundToPx() }
     val minYPx = with(density) { headerHeightDp.roundToPx() }
     val bottomLimitPx = overlayHeightPx - with(density) { inputBarHeightDp.roundToPx() }
+    val availableHeightPx = (bottomLimitPx - minYPx).coerceAtLeast(1)
+    val pressRelativeY = (menuPressRootY - overlayTopRoot).roundToInt()
+    val bubbleLeftRel = (menuBubbleLeftRoot - overlayLeftRoot).roundToInt()
+    val bubbleTopRel = (menuBubbleTopRoot - overlayTopRoot).roundToInt()
+    val bubbleRightRel = (menuBubbleRightRoot - overlayLeftRoot).roundToInt()
+    val bubbleBottomRel = (menuBubbleBottomRoot - overlayTopRoot).roundToInt()
+    val bubbleHeightPx = bubbleBottomRel - bubbleTopRel
+    val attachBelowFits = bubbleBottomRel + gapPx + menuHeightPx <= bottomLimitPx
+    val attachAboveFits = bubbleTopRel - menuHeightPx - gapPx >= minYPx
+    val highlightMessage = menuMessage != null &&
+        bubbleHeightPx > 0 &&
+        bubbleRightRel > bubbleLeftRel &&
+        bubbleTopRel < bottomLimitPx &&
+        bubbleBottomRel > minYPx
+    val attachMenuToBubble = highlightMessage &&
+        bubbleHeightPx <= availableHeightPx * 0.6f &&
+        bubbleTopRel >= minYPx &&
+        bubbleBottomRel <= bottomLimitPx &&
+        (attachBelowFits || attachAboveFits)
+    val menuBelowY = if (attachMenuToBubble) bubbleBottomRel + gapPx else pressRelativeY + gapPx
+    val menuAboveY = if (attachMenuToBubble) {
+        bubbleTopRel - menuHeightPx - gapPx
+    } else {
+        pressRelativeY - menuHeightPx - gapPx
+    }
     val menuGoesUp =
-        bubbleBottomRoot - overlayTopRoot + gapPx + menuHeightPx > bottomLimitPx
+        menuBelowY + menuHeightPx > bottomLimitPx && menuAboveY >= minYPx
 
-    fun selectMessage(index: Int) {
+    fun selectMessage(index: Int, pressYRoot: Float?) {
         val m = vm.history.getOrNull(index) ?: return
-        msgCoords[m.id]?.takeIf { it.isAttached }?.let {
-            val b = it.boundsInRoot()
-            bubbleTopRoot = b.top
-            bubbleBottomRoot = b.bottom
+        val bounds = msgCoords[m.id]?.takeIf { it.isAttached }?.boundsInRoot()
+        menuPressRootY = pressYRoot ?: bounds?.bottom ?: 0f
+        if (bounds != null) {
+            menuBubbleLeftRoot = bounds.left
+            menuBubbleTopRoot = bounds.top
+            menuBubbleRightRoot = bounds.right
+            menuBubbleBottomRoot = bounds.bottom
         }
+        menuMessage = m
+        menuIndex = index
+        menuCanModify = !vm.isLoading && !vm.isEditMode
+        menuIsLast = index == vm.history.lastIndex
         vm.selectedMsg = index
         svm.fireEvent(true)
         vm.lastSelectedMsg = vm.selectedMsg
@@ -478,8 +514,7 @@ fun AITabContent(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .zIndex(1f)
-                            .onGloballyPositioned { msgCoords[msgKey] = it },
+                            .zIndex(1f),
                         contentAlignment = if (isUser) Alignment.CenterEnd else Alignment.CenterStart
                     ) {
                         if (isUser) {
@@ -528,10 +563,9 @@ fun AITabContent(
                                                 )
                                             )
                                             .zIndex(1000000f)
-                                            .combinedClickable(
-                                                onLongClick = { selectMessage(index) },
-                                                onClick = {}
-                                            )
+                                            .messageContextTrigger(msgKey, index, msgCoords) { pressY ->
+                                                selectMessage(index, pressY)
+                                            }
                                     )
                                 } else {
                                     Text(
@@ -550,54 +584,56 @@ fun AITabContent(
                                             )
                                             .background(MaterialTheme.colorScheme.primary)
                                             .zIndex(1000000f)
-                                            .combinedClickable(
-                                                onLongClick = { selectMessage(index) },
-                                                onClick = {}
-                                            )
+                                            .messageContextTrigger(msgKey, index, msgCoords) { pressY ->
+                                                selectMessage(index, pressY)
+                                            }
                                             .padding(horizontal = 14.dp, vertical = 10.dp)
                                     )
                                 }
                             }
                         } else {
-                            NeonBox(
+                            Box(
                                 modifier = Modifier
                                     .widthIn(max = 380.dp)
                                     .padding(
                                         start = 8.dp,
                                         end = 40.dp
                                     )
-                                    .clip(RoundedCornerShape(2.dp, 10.dp, 10.dp, 10.dp))
-                                    .combinedClickable(
-                                        onLongClick = { selectMessage(index) },
-                                        onClick = {}
-                                    ),
-                                cornerRadius = RoundedCornerShape(2.dp, 10.dp, 10.dp, 10.dp),
-                                backgroundAlpha = 0.91f,
-                                borderWidth = 2.8.dp,
-                                neonColors = listOf(Accent, AccentDim),
                             ) {
-                                Column(
-                                    modifier = Modifier.padding(
-                                        horizontal = 14.dp,
-                                        vertical = 10.dp
-                                    )
+                                NeonBox(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(2.dp, 10.dp, 10.dp, 10.dp))
+                                        .messageContextTrigger(msgKey, index, msgCoords) { pressY ->
+                                            selectMessage(index, pressY)
+                                        },
+                                    cornerRadius = RoundedCornerShape(2.dp, 10.dp, 10.dp, 10.dp),
+                                    backgroundAlpha = 0.91f,
+                                    borderWidth = 2.8.dp,
+                                    neonColors = listOf(Accent, AccentDim),
                                 ) {
-                                    Markdown(
-                                        content = if (vm.isLoading && msg.text.isEmpty()) "..." else normalizeCallouts(
-                                            msg.text
-                                        ),
-                                        colors = markdownColors,
-                                        typography = markdownTypography,
-                                        components = markdownComponents
-                                    )
-
-                                    if (msg.mode != null) {
-                                        Text(
-                                            text = msg.mode,
-                                            color = TextTertiary,
-                                            fontSize = 10.sp,
-                                            modifier = Modifier.padding(top = 4.dp)
+                                    Column(
+                                        modifier = Modifier.padding(
+                                            horizontal = 14.dp,
+                                            vertical = 10.dp
                                         )
+                                    ) {
+                                        Markdown(
+                                            content = if (vm.isLoading && msg.text.isEmpty()) "..." else normalizeCallouts(
+                                                msg.text
+                                            ),
+                                            colors = markdownColors,
+                                            typography = markdownTypography,
+                                            components = markdownComponents
+                                        )
+
+                                        if (msg.mode != null) {
+                                            Text(
+                                                text = msg.mode,
+                                                color = TextTertiary,
+                                                fontSize = 10.sp,
+                                                modifier = Modifier.padding(top = 4.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -985,16 +1021,44 @@ fun AITabContent(
                     .zIndex(2f)
                     .alpha(overlayAlpha.value)
                     .alpha(alpha.value)
-                    .onGloballyPositioned { overlayTopRoot = it.positionInRoot().y }
+                    .onGloballyPositioned {
+                        val pos = it.positionInRoot()
+                        overlayLeftRoot = pos.x
+                        overlayTopRoot = pos.y
+                    }
                     .onSizeChanged { overlayHeightPx = it.height }
             ) {
-                var message: ChatMessage? by remember { mutableStateOf(null) }
-                vm.selectedMsg?.let { message = vm.history.getOrNull(it) }
+                val message = menuMessage
 
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .background(Black.copy(0.6f))
+                        .drawBehind {
+                            val pad = 2.dp.toPx()
+                            val corner = 12.dp.toPx()
+                            val scrim = Path().apply {
+                                fillType = PathFillType.EvenOdd
+                                addRect(Rect(0f, 0f, size.width, size.height))
+                                if (highlightMessage) {
+                                    val left = (bubbleLeftRel - pad).coerceAtLeast(0f)
+                                    val top = (bubbleTopRel - pad).coerceAtLeast(minYPx.toFloat())
+                                    val right = (bubbleRightRel + pad).coerceAtMost(size.width)
+                                    val bottom = (bubbleBottomRel + pad).coerceAtMost(bottomLimitPx.toFloat())
+                                    if (right > left && bottom > top) {
+                                        addRoundRect(
+                                            RoundRect(
+                                                rect = Rect(left, top, right, bottom),
+                                                topLeft = CornerRadius(corner, corner),
+                                                topRight = CornerRadius(corner, corner),
+                                                bottomRight = CornerRadius(corner, corner),
+                                                bottomLeft = CornerRadius(corner, corner)
+                                            )
+                                        )
+                                    }
+                                }
+                            }
+                            drawPath(scrim, Black.copy(0.6f))
+                        }
                         .imePadding()
                         .then(
                             if (vm.selectedMsg != null && overlayAlpha.value > 0.5f) Modifier.clickable(
@@ -1010,10 +1074,8 @@ fun AITabContent(
                 Row(
                     Modifier
                         .offset {
-                            val top = (bubbleTopRoot - overlayTopRoot).roundToInt()
-                            val bottom = (bubbleBottomRoot - overlayTopRoot).roundToInt()
-                            val y = if (menuGoesUp) top - menuHeightPx - gapPx else bottom + gapPx
                             val maxY = (bottomLimitPx - menuHeightPx).coerceAtLeast(minYPx)
+                            val y = if (menuGoesUp) menuAboveY else menuBelowY
                             IntOffset(0, y.coerceIn(minYPx, maxY))
                         }
                         .align(
@@ -1023,7 +1085,7 @@ fun AITabContent(
                             end = if (message?.own == true) 10.dp else 0.dp,
                             start = if (message?.own == true) 0.dp else 10.dp
                         )
-                        .width(200.dp)
+                        .widthIn(min = 200.dp)
                         .clip(
                             if (menuGoesUp) {
                                 RoundedCornerShape(
@@ -1049,7 +1111,8 @@ fun AITabContent(
                             }
                         )
                         .background(BgSurface)
-                        .height(menuHeightDp),
+                        .onSizeChanged { menuHeightPx = it.height }
+                        .padding(horizontal = 12.dp, vertical = 16.dp),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -1060,8 +1123,8 @@ fun AITabContent(
                         ChatMenuAction(
                             text = stringResource(R.string.kopieren),
                             onClick = {
-                                val text = message?.text
-                                if (text != null) {
+                                val text = vm.history.getOrNull(menuIndex)?.text ?: message?.text
+                                if (vm.selectedMsg != null && text != null) {
                                     val clip = ClipData(
                                         ClipDescription(
                                             aitabMessageLabel,
@@ -1076,13 +1139,15 @@ fun AITabContent(
                             }
                         )
 
-                        if (vm.selectedMsg != null && message?.own == true && canModifyMessages) {
+                        if (message?.own == true && menuCanModify) {
                             Spacer(Modifier.height(12.dp))
                             ChatMenuAction(
                                 text = stringResource(R.string.bearbeiten),
                                 onClick = {
-                                    val msgIndex = vm.selectedMsg
-                                    if (msgIndex != null) {
+                                    val msgIndex = menuIndex
+                                    if (vm.selectedMsg != null &&
+                                        msgIndex in vm.history.indices
+                                    ) {
                                         vm.currentEditMsg = vm.history[msgIndex].text
                                         vm.editIndex = msgIndex
                                         vm.isEditMode = true
@@ -1093,27 +1158,32 @@ fun AITabContent(
                             )
                         }
 
-                        if (vm.selectedMsg == vm.history.lastIndex && message?.own == false && canModifyMessages) {
+                        if (menuIsLast && message?.own == false && menuCanModify) {
                             Spacer(Modifier.height(12.dp))
                             ChatMenuAction(
                                 text = stringResource(R.string.ai_message_regenerate),
                                 onClick = {
-                                    vm.selectedMsg = null
-                                    svm.fireEvent(false)
-                                    vm.regenerateLast()
+                                    if (vm.selectedMsg != null) {
+                                        vm.selectedMsg = null
+                                        svm.fireEvent(false)
+                                        vm.regenerateLast()
+                                    }
                                 }
                             )
                         }
 
-                        if (vm.selectedMsg != null && message != null && canModifyMessages) {
+                        if (message != null && menuCanModify) {
                             Spacer(Modifier.height(12.dp))
                             ChatMenuAction(
                                 text = stringResource(R.string.ai_message_delete),
                                 color = ErrorRed,
                                 onClick = {
                                     val chatId = vm.activeChatId
-                                    val index = vm.selectedMsg
-                                    if (chatId != null && index != null) {
+                                    val index = menuIndex
+                                    if (vm.selectedMsg != null &&
+                                        chatId != null &&
+                                        index in vm.history.indices
+                                    ) {
                                         messageToDelete = chatId to index
                                         vm.selectedMsg = null
                                         svm.fireEvent(false)
@@ -1471,3 +1541,20 @@ private fun ChatMenuAction(
         )
     }
 }
+
+private fun Modifier.messageContextTrigger(
+    key: String,
+    index: Int,
+    coords: MutableMap<String, LayoutCoordinates>,
+    onLongPress: (Float) -> Unit
+): Modifier = this
+    .onGloballyPositioned { coords[key] = it }
+    .pointerInput(key, index) {
+        detectTapGestures(
+            onTap = {},
+            onLongPress = { pos ->
+                val origin = coords[key]?.takeIf { it.isAttached }?.positionInRoot()
+                if (origin != null) onLongPress(origin.y + pos.y)
+            }
+        )
+    }
