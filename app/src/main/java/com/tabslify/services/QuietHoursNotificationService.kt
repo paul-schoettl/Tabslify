@@ -84,6 +84,7 @@ import androidx.work.WorkManager
 import com.tabslify.R
 import com.tabslify.core.activities.Tabslify.Companion.appScope
 import com.tabslify.core.functions.ExactAlarms
+import com.tabslify.core.functions.NotificationAutoGroupCleanup
 import com.tabslify.core.functions.PODCAST_DOWNLOAD_PREFS
 import com.tabslify.core.functions.canNotify
 import com.tabslify.core.functions.errorInsert
@@ -696,6 +697,8 @@ class QuietHoursNotificationService : Service() {
         super.onCreate()
         realDevice = !getDeviceName().trim().contains("sdk_gphone", ignoreCase = true)
         createNotificationChannel(this)
+        NotificationAutoGroupCleanup.cleanup(this)
+        WhatsAppNotificationListener.scheduleOwnAutoGroupCleanup(2_500L)
         if (!isEnabled(this)) {
             startForeground(
                 NOTIFICATION_ID,

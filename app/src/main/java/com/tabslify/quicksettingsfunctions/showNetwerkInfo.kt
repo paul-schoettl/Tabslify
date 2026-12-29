@@ -174,6 +174,7 @@ fun showNetworkNotificationNow(context: Context, content: String, notId: Int) {
         .setContentText(content.lines().firstOrNull() ?: context.getString(R.string.netzwerkinfo))
         .setStyle(NotificationCompat.BigTextStyle().bigText(content))
         .setPriority(NotificationCompat.PRIORITY_LOW)
+        .setGroup("SSN")
 
     if (ActivityCompat.checkSelfPermission(
             context,

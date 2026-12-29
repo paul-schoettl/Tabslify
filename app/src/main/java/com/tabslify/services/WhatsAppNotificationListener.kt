@@ -2,16 +2,19 @@ package com.tabslify.services
 
 import android.content.pm.PackageManager
 import android.os.DeadObjectException
+import android.os.Handler
+import android.os.Looper
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import androidx.core.app.NotificationCompat
 import com.tabslify.BuildConfig
+import com.tabslify.core.functions.NotificationAutoGroupCleanup
 import com.tabslify.core.logging.Log
 import com.tabslify.core.logging.LogThrottle
 import com.tabslify.core.objects.Config.NOTIFICATION_PORT
+import com.tabslify.quiethoursnotificationhelper.lanSendToLaptop
 import com.tabslify.core.objects.prvt
 import com.tabslify.quiethoursnotificationhelper.isLaptopConnected
-import com.tabslify.quiethoursnotificationhelper.lanSendToLaptop
 import com.tabslify.quiethoursnotificationhelper.laptopIp
 import com.tabslify.quiethoursnotificationhelper.onPcCallFailure
 import com.tabslify.quiethoursnotificationhelper.onPcCallSuccess
@@ -115,6 +118,24 @@ class WhatsAppNotificationListener : NotificationListenerService() {
         private const val FORWARD_DEBOUNCE_MS = 500L
 
         private var instance: WeakReference<WhatsAppNotificationListener>? = null
+
+        private val cleanupHandler = Handler(Looper.getMainLooper())
+
+        fun scheduleOwnAutoGroupCleanup(delayMs: Long = 1_500L) {
+            cleanupHandler.postDelayed({ cleanupOwnAutoGroupSummaries() }, delayMs)
+        }
+
+        fun cleanupOwnAutoGroupSummaries() {
+            val svc = instance?.get() ?: return
+            if (!svc.listenerConnected) return
+            try {
+                val active = svc.activeNotifications ?: return
+                NotificationAutoGroupCleanup.cleanup(active, BuildConfig.APPLICATION_ID) { summary ->
+                    svc.cancelNotification(summary.key)
+                }
+            } catch (_: Exception) {
+            }
+        }
 
         fun forwardNotificationsToLaptop1() {
             val svc = instance?.get() ?: return
@@ -283,6 +304,12 @@ class WhatsAppNotificationListener : NotificationListenerService() {
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
+        if (sbn.packageName == BuildConfig.APPLICATION_ID &&
+            sbn.id != QuietHoursNotificationService.NOTIFICATION_ID &&
+            (sbn.notification.flags and android.app.Notification.FLAG_FOREGROUND_SERVICE) == 0
+        ) {
+            scheduleOwnAutoGroupCleanup()
+        }
         if (!prvt() || !isWhForwardingEnabled()) return
         try {
             super.onNotificationRemoved(sbn)
@@ -316,6 +343,7 @@ class WhatsAppNotificationListener : NotificationListenerService() {
         super.onListenerConnected()
         listenerConnected = true
         instance = WeakReference(this)
+        scheduleOwnAutoGroupCleanup(600L)
         com.tabslify.tabs.mediaplayer.SpotifyPlaybackTracker.start(applicationContext)
     }
 
