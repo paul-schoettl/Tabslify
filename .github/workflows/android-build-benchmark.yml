@@ -40,12 +40,14 @@ jobs:
           cache-disabled: ${{ inputs.cache == 'cold' }}
           cache-read-only: false
 
-      - name: Install Android SDK 37.2
+      - name: Ensure Android SDK 37.2 is available
         id: sdk
         shell: bash
         run: |
           SECONDS=0
-          sdkmanager --install --channel=3 'platforms;android-37.2' 'build-tools;37.0.0' < <(yes)
+          if [[ ! -f "$ANDROID_HOME/platforms/android-37.2/android.jar" || ! -x "$ANDROID_HOME/build-tools/37.0.0/aapt2" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install 'platforms;android-37.2' 'build-tools;37.0.0' < <(yes)
+          fi
           echo "seconds=$SECONDS" >> "$GITHUB_OUTPUT"
 
       - name: Build both debug APKs
