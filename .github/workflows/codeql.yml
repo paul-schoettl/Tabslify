@@ -21,47 +21,10 @@ on:
   workflow_dispatch:
 
 jobs:
-  # Checks whether your self-hosted runner is online. Runs on a GitHub-hosted
-  # runner itself (it only calls the GitHub API, never touches repo code), so
-  # it's safe to run for every event including PRs from forks.
-  determine-runner:
-    runs-on: ubuntu-latest
-    outputs:
-      runner: ${{ steps.pick.outputs.use-runner }}
-    steps:
-    - name: Check self-hosted runner availability
-      id: pick
-      env:
-        GH_TOKEN: ${{ secrets.RUNNER_CHECK_TOKEN }}
-      run: |
-        # Same behavior as mikehardy/runner-fallback-action@v1 (repo-level
-        # runners, online check), but as plain gh+jq: no third-party action,
-        # no Node.js 20 deprecation warning. Output stays a JSON label array,
-        # so fromJson() downstream keeps working.
-        JSON=$(gh api "repos/${{ github.repository }}/actions/runners?per_page=100" 2>/dev/null || echo '{"runners":[]}')
-        ONLINE=$(echo "$JSON" | jq '[.runners[] | select(.status == "online" and ((["self-hosted", "Linux", "X64"] - [.labels[].name]) | length == 0))] | length')
-        if [ "$ONLINE" -gt 0 ]; then
-          echo 'use-runner=["self-hosted", "Linux", "X64"]' >> "$GITHUB_OUTPUT"
-        else
-          echo 'use-runner=["ubuntu-latest"]' >> "$GITHUB_OUTPUT"
-        fi
-
   analyze:
-    needs: determine-runner
     name: Analyze (${{ matrix.language }})
     timeout-minutes: 45
-    # Runner size impacts CodeQL analysis time. To learn more, please see:
-    #   - https://gh.io/recommended-hardware-resources-for-running-codeql
-    #   - https://gh.io/supported-runners-and-hardware-resources
-    #   - https://gh.io/using-larger-runners (GitHub.com only)
-    # Consider using larger runners or machines with greater resources for possible analysis time improvements.
-    # push/schedule (your own commits) try your PC first via the self-hosted
-    # runner - Gradle cache, Android SDK etc. stay warm between runs - and fall
-    # back to ubuntu-latest automatically if it's offline. pull_request always
-    # stays on a GitHub-hosted runner so code from PRs (e.g. forks, if this
-    # repo is ever public) never executes on your machine, self-hosted online
-    # or not.
-    runs-on: ${{ (github.event_name == 'pull_request' && 'ubuntu-latest') || (matrix.language == 'swift' && 'macos-latest') || fromJson(needs.determine-runner.outputs.runner) }}
+    runs-on: ubuntu-latest
     permissions:
       # required for all workflows
       security-events: write
@@ -91,15 +54,17 @@ jobs:
     - name: Checkout repository
       uses: actions/checkout@v7
 
-    - name: Set up JDK 17
-      # Only needed on the GitHub-hosted fallback - your self-hosted machine
-      # already has a JDK (Android Studio's bundled one / whatever's on your
-      # PATH) and gradlew will just use that.
-      if: matrix.language == 'java-kotlin' && runner.environment == 'github-hosted'
+    - name: Set up JDK 25
+      if: matrix.language == 'java-kotlin'
       uses: actions/setup-java@v6
       with:
         distribution: temurin
         java-version: '25'
+
+    - name: Install Android SDK 37.2
+      if: matrix.language == 'java-kotlin'
+      shell: bash
+      run: sdkmanager --install --channel=3 'platforms;android-37.2' 'build-tools;37.0.0' < <(yes)
 
     # Initializes the CodeQL tools for scanning.
     - name: Initialize CodeQL
@@ -168,46 +133,14 @@ jobs:
         # Google Services Gradle plugin refuses to configure without it. Write a
         # placeholder that satisfies the plugin's structure and package-name checks
         # so a debug compile can run. No real Firebase project is contacted at build time.
-        cat > app/google-services.json <<'JSON'
-        {
-          "project_info": {
-            "project_number": "000000000000",
-            "project_id": "tabslify-ci",
-            "storage_bucket": "tabslify-ci.appspot.com"
-          },
-          "client": [
-            {
-              "client_info": {
-                "mobilesdk_app_id": "1:000000000000:android:0000000000000000000000",
-                "android_client_info": { "package_name": "com.paluss1122.tabslify" }
-              },
-              "oauth_client": [],
-              "api_key": [ { "current_key": " " } ],
-              "services": { "appinvite_service": { "other_platform_oauth_client": [] } }
-            },
-            {
-              "client_info": {
-                "mobilesdk_app_id": "1:000000000000:android:1111111111111111111111",
-                "android_client_info": { "package_name": "com.paluss1122.tabslify.private" }
-              },
-              "oauth_client": [],
-              "api_key": [ { "current_key": " " } ],
-              "services": { "appinvite_service": { "other_platform_oauth_client": [] } }
-            }
-          ],
-          "configuration_version": "1"
-        }
-        JSON
+        cp .github/fixtures/google-services.json app/google-services.json
 
         # Compile the debug variant only. Release signing and the local.properties
         # secrets are not needed for a debug compile; missing BuildConfig values
         # simply render as the string "null", which compiles fine.
         # --no-build-cache --rerun-tasks are REQUIRED here, not optional:
-        # the CodeQL tracer must OBSERVE real compiler invocations. This
-        # self-hosted runner shares GRADLE_USER_HOME with local builds, so
-        # cache hits or up-to-date tasks would restore outputs without ever
-        # running kotlinc/javac -> "no source code seen during build" (exit 32).
-        # Local builds are unaffected (their caching lives in gradle.properties).
+        # the CodeQL tracer must OBSERVE real compiler invocations.
+        # Cached outputs would skip kotlinc/javac and fail extraction.
         ./gradlew --no-daemon --stacktrace \
           --no-build-cache --rerun-tasks \
           -I codeql-kotlin-init.gradle.kts \
