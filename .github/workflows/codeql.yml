@@ -144,7 +144,7 @@ jobs:
         # --no-build-cache --rerun-tasks are REQUIRED here, not optional:
         # the CodeQL tracer must OBSERVE real compiler invocations.
         # Cached outputs would skip kotlinc/javac and fail extraction.
-        ./gradlew --no-daemon --stacktrace \
+        bash ./gradlew --no-daemon --stacktrace \
           --no-build-cache --rerun-tasks \
           -I codeql-kotlin-init.gradle.kts \
           :app:compileDebugSources \

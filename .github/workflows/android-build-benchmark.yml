@@ -56,7 +56,7 @@ jobs:
         run: |
           cp .github/fixtures/google-services.json app/google-services.json
           SECONDS=0
-          ./gradlew --no-daemon --max-workers=4 --stacktrace :app:assembleDebug :extern_accessibily:assembleDebug
+          bash ./gradlew --no-daemon --max-workers=4 --stacktrace :app:assembleDebug :extern_accessibily:assembleDebug
           echo "seconds=$SECONDS" >> "$GITHUB_OUTPUT"
 
       - name: Summarize benchmark and verify APKs
